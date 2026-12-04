@@ -157,6 +157,10 @@ export interface PassageConfig {
   errors: Diagnostic[];
 }
 
+export interface WidgetConfig {
+  effect: TwineVar[];
+}
+
 // ---------------------------------------------------------------------------
 // Lowered program
 // ---------------------------------------------------------------------------

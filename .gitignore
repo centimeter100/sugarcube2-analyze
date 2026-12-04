@@ -3,6 +3,7 @@ plan.md
 /docs/
 node_modules/
 dist/
+vscode/dist/
 coverage/
 *.tsbuildinfo
 

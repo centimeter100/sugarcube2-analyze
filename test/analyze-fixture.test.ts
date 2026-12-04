@@ -22,9 +22,12 @@ function analyzeFixture(name: string): PassageAnalysis[] {
 
   expect(diagnostics).toEqual([]);
 
-  const global: GlobalEnv = Object.fromEntries(
-    file.passages.map((passage) => [passage.name, passage]),
-  );
+  const global: GlobalEnv = {
+    passages: Object.fromEntries(
+      file.passages.map((passage) => [passage.name, passage]),
+    ),
+    widgets: {},
+  };
 
   return file.passages.map((passage) => {
     const errors: DataflowError[] = [];

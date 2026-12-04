@@ -1,5 +1,5 @@
 import { negateCond, type Cond, type CoreNode, type LinkUsageNode, type LoweredPassage, type Span, type UsageNode, type VarRef } from "../index.js";
-import type { TwineVar } from "../lower/ir.js";
+import type { MacroCallNode, PassageConfig, TwineVar, WidgetConfig } from "../lower/ir.js";
 import type { DataflowError } from "./error.js";
 
 // I WROTE THIS
@@ -96,7 +96,7 @@ export class ProgramPointSet {
         // 由于 key 是分支唯一的, 所以只要分析实现正确, 那么就不可能合并两个 ProgramPointSet which 有相同的非 0 key 的 ProgramPoint
         // 所以对于 pps 我们直接连接在一起
 
-        let main = this.main.defined.intersection(other.main.defined);
+        let main = intersectSets(this.main.defined, other.main.defined);
         let pps = this.pps.concat(other.pps);
 
         return new ProgramPointSet(new ProgramPoint(0, main), pps);
@@ -112,7 +112,20 @@ export class ProgramPointSet {
     }
 }
 
-export type GlobalEnv = Record<string, LoweredPassage>;
+function intersectSets<T>(left: Set<T>, right: Set<T>): Set<T> {
+    const result = new Set<T>();
+    for (const value of left) {
+        if (right.has(value)) result.add(value);
+    }
+    return result;
+}
+
+export interface GlobalEnv {
+    passages: Record<string, LoweredPassage>;
+    widgets: Record<string, WidgetConfig>;
+}
+
+// export type GlobalEnv = Record<string, LoweredPassage>;
 
 export function analyzePassage(
     passage: LoweredPassage,
@@ -204,6 +217,7 @@ export function analyzeBody(
                 pps.fork(id, node);
                 break;
             case "macro":
+                applyWidgetEffect(pps, node, global);
                 break;
         }
     }
@@ -244,14 +258,9 @@ function checkVariableAvalibility(
         }
     }
 
-    let passage = global[target];
+    let passage = global.passages[target];
     if (passage == null) {
-        errorCallback({
-            kind: "UnknownPassage",
-            span: usage,
-            passage: target,
-        });
-
+        // 不发 unknown passage, 因为我在做模组开发
         return;
     }
 
@@ -278,10 +287,22 @@ function applyPassageEffect(
     const target = usage.target;
     if (target == null) return;
 
-    const passage = global[target];
+    const passage = global.passages[target];
     if (passage == null) return;
 
     const config = passage.config;
+    if (config == null) return;
+
+    pps.defineVars(config.effect);
+}
+
+function applyWidgetEffect(
+    pps: ProgramPointSet,
+    call: MacroCallNode,
+    global: GlobalEnv
+) {
+    const name = call.name;
+    const config = global.widgets[name];
     if (config == null) return;
 
     pps.defineVars(config.effect);

@@ -133,8 +133,8 @@ function parseVars(
       continue;
     }
 
-    const name = source.startsWith("$") ? source : `$${source}`;
-    if (!isValidVariableName(name)) {
+    const name = canonicalVariableName(source);
+    if (name === null) {
       report(
         error(
           "invalid-config-variable",
@@ -165,6 +165,17 @@ function parseVars(
   return vars;
 }
 
-function isValidVariableName(name: string): boolean {
-  return /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(name);
+/**
+ * Normalizes a user-provided variable name to its canonical `$name` form.
+ *
+ * Returns `null` for empty or otherwise invalid names. Used by both passage
+ * configs and T3LT widget configs so the two never disagree on what counts as
+ * a variable.
+ */
+export function canonicalVariableName(source: string): string | null {
+  const trimmed = source.trim();
+  if (trimmed === "") return null;
+
+  const name = trimmed.startsWith("$") ? trimmed : `$${trimmed}`;
+  return /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : null;
 }

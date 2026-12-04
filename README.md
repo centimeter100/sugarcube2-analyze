@@ -2,7 +2,7 @@
 
 SugarCube 2（`.twee`）的简单数据流分析，使用 TypeScript 实现。
 
-当前状态：parser（源码 → Twee AST）与 lower（AST → 数据流 IR）已实现，analyze 尚未实现。设计文档见 `plan.md`。
+当前状态：parser、lower、analyze 与 LSP server 已实现；VSCode 扩展骨架位于 `vscode/`。设计文档见 `plan.md`。
 
 ## 开发
 
@@ -73,6 +73,21 @@ console.log(formatIr(file));
 - `printAst` / `printIr`：直接打印到 stdout。
 - 选项：`spans`（显示 offset）、`maxLength`（截断文本/raw）、`text`（AST 是否输出文本节点）。
 
+## LSP 与 VSCode 扩展
+
+```sh
+npm run lsp            # 启动 LSP server（stdio）
+npm run build:vscode   # 构建 vscode/dist/extension.js 与 vscode/dist/server.js
+```
+
+- `src/lsp/`：LSP server、workspace 索引、T3LT 配置读取、诊断映射。
+- `vscode/`：VSCode 扩展包，使用 `vscode-languageclient` 启动内置 server。
+- 扩展不声明自己的 `.twee` language，避免与 T3LT 冲突。
+- 打开 `vscode/` 目录后可使用其 `.vscode/launch.json` 进行 F5 调试。
+- 分析范围：只收集 `t3lt.twee-config.{json,yaml,yml}` 所在目录下的 `.twee`；没有该配置时回退到 workspace roots。
+- 每次重建索引都会为每个 passage 输出一行加载日志到 stderr（VSCode 中显示在 `SugarCube LSP` 输出面板），包含 URI 与 1-based 行列。
+- 重复 passage 按 URI 排序后采用第一个定义；诊断会列出其他定义位置以及最终采用的定义位置。
+
 ## 目录
 
 ```
@@ -98,5 +113,13 @@ src/
     ir.ts         # IR 打印
     expr.ts       # ESTree 表达式格式化
     common.ts     # 缩进 / span / 截断
+  lsp/            # LSP server
+    main.ts       # 进程入口
+    server.ts     # LSP 生命周期与请求处理
+    workspace.ts  # workspace 索引与重新分析
+    config.ts     # T3LT widget effect 配置
+    diagnostics.ts # core → LSP 诊断映射
 test/             # vitest 测试
+vscode/           # VSCode 扩展包
+  src/extension.ts
 ```

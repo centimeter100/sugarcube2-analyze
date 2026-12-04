@@ -20,19 +20,30 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "build:server": "esbuild src/lsp/main.ts --bundle --platform=node --format=cjs --target=node20 --outfile=vscode/dist/server.js",
+    "build:extension": "esbuild vscode/src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=vscode/dist/extension.js",
+    "build:vscode": "npm run build && npm run build:server && npm run build:extension",
     "analyze:fixtures": "npm run build && node scripts/analyze-fixtures.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lsp": "node dist/lsp/main.js --stdio",
+    "typecheck": "tsc -p tsconfig.json --noEmit && npm run typecheck:vscode",
+    "typecheck:vscode": "tsc -p vscode/tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clean": "rm -rf dist coverage"
+    "clean": "rm -rf dist coverage vscode/dist"
   },
   "dependencies": {
-    "acorn": "^8.19.0"
+    "acorn": "^8.19.0",
+    "vscode-languageserver": "^11.0.2",
+    "vscode-languageserver-textdocument": "^1.0.16",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/estree": "^1.0.11",
     "@types/node": "^26.6.11",
+    "@types/vscode": "^1.146.0",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "vscode-languageclient": "^12.0.0"
   }
 }

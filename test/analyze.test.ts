@@ -21,9 +21,12 @@ function analyze(source: string, initial: string[] = []): AnalyzeResult {
   expect(parsed.diagnostics).toEqual([]);
   expect(lowered.diagnostics).toEqual([]);
 
-  const global: GlobalEnv = Object.fromEntries(
-    lowered.file.passages.map((passage) => [passage.name, passage]),
-  );
+  const global: GlobalEnv = {
+    passages: Object.fromEntries(
+      lowered.file.passages.map((passage) => [passage.name, passage]),
+    ),
+    widgets: {},
+  };
 
   const keyGen = new AssociatedKey();
   const main = new ProgramPoint(keyGen.next(), new Set(initial));

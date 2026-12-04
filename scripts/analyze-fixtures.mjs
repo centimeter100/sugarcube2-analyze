@@ -12,9 +12,12 @@ mkdirSync(resolve(root, "out"), { recursive: true });
 for (const fixture of fixtures) {
   const source = readFileSync(resolve(root, "fixture", fixture), "utf8");
   const { file, diagnostics } = parseAndLower(source);
-  const global = Object.fromEntries(
-    file.passages.map((passage) => [passage.name, passage]),
-  );
+  const global = {
+    passages: Object.fromEntries(
+      file.passages.map((passage) => [passage.name, passage]),
+    ),
+    widgets: {},
+  };
 
   const lines = [`parse + lower diagnostics: ${diagnostics.length}`, ""];
 

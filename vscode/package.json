@@ -1,0 +1,43 @@
+{
+  "name": "sugarcube-lsp",
+  "displayName": "SugarCube LSP",
+  "description": "Definedness analysis for SugarCube 2 Twee passages",
+  "version": "0.0.0",
+  "publisher": "sugarcube-lsp",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/*.{tw,twee}"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "SugarCube LSP",
+      "properties": {
+        "sugarcubeLsp.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the SugarCube language server."
+        },
+        "sugarcubeLsp.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace communication between VS Code and the SugarCube language server."
+        }
+      }
+    }
+  }
+}
