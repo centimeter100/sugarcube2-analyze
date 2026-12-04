@@ -6,6 +6,7 @@ import type {
   LinkNode,
   LoweredFile,
   LoweredPassage,
+  VarUse,
 } from "../lower/ir.js";
 import { PrettyPrinter, type PrettyOptions } from "./common.js";
 
@@ -36,7 +37,9 @@ export function formatCond(cond: Cond): string {
     case "and":
       return `(${formatCond(cond.left)} && ${formatCond(cond.right)})`;
     case "unknown":
-      return "unknown";
+      return cond.uses.length > 0
+        ? `unknown(${cond.uses.map((use) => use.name).join(", ")})`
+        : "unknown";
   }
 }
 
@@ -69,15 +72,19 @@ function printNode(printer: PrettyPrinter, node: CoreNode, depth: number): void 
     case "def":
       printer.line(
         depth,
-        `def ${node.vars.map((variable) => variable.name).join(", ")}${printer.span(node)}`,
+        `def ${node.vars.map((variable) => variable.name).join(", ")}${formatUses(node.uses)}${printer.span(node)}`,
       );
       return;
 
     case "kill":
       printer.line(
         depth,
-        `kill ${node.vars.map((variable) => variable.name).join(", ")}${printer.span(node)}`,
+        `kill ${node.vars.map((variable) => variable.name).join(", ")}${formatUses(node.uses)}${printer.span(node)}`,
       );
+      return;
+
+    case "use":
+      printer.line(depth, `use${formatUses(node.uses)}${printer.span(node)}`);
       return;
 
     case "branch":
@@ -85,7 +92,10 @@ function printNode(printer: PrettyPrinter, node: CoreNode, depth: number): void 
       return;
 
     case "include":
-      printer.line(depth, `include ${formatTarget(node)}${printer.span(node)}`);
+      printer.line(
+        depth,
+        `include ${formatTarget(node)}${formatUses(node.uses)}${printer.span(node)}`,
+      );
       return;
 
     case "link":
@@ -95,12 +105,18 @@ function printNode(printer: PrettyPrinter, node: CoreNode, depth: number): void 
     case "macro":
       printer.line(
         depth,
-        `macro ${printer.quote(node.name)} args=${printer.quote(node.rawArgs)}${printer.span(
-          node,
-        )}`,
+        `macro ${printer.quote(node.name)} args=${printer.quote(node.rawArgs)}${formatUses(
+          node.uses,
+        )}${printer.span(node)}`,
       );
       return;
   }
+}
+
+function formatUses(uses: VarUse[]): string {
+  if (uses.length === 0) return "";
+  const names = uses.map((use) => (use.mode === "probe" ? `${use.name}(probe)` : use.name));
+  return ` uses=[${names.join(", ")}]`;
 }
 
 function printBranch(printer: PrettyPrinter, branch: BranchNode, depth: number): void {
@@ -119,7 +135,7 @@ function printBranch(printer: PrettyPrinter, branch: BranchNode, depth: number):
 }
 
 function printLink(printer: PrettyPrinter, link: LinkNode, depth: number): void {
-  printer.line(depth, `link ${formatTarget(link)}${printer.span(link)}`);
+  printer.line(depth, `link ${formatTarget(link)}${formatUses(link.uses)}${printer.span(link)}`);
 
   if (link.body !== undefined) {
     if (link.body.length === 0) {

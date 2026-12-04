@@ -9,7 +9,7 @@ import type {
   KillNode,
   LinkNode,
 } from "../src/lower/ir.js";
-import { lower, lowerCond } from "../src/lower/index.js";
+import { lower, lowerCond, collectVarUses } from "../src/lower/index.js";
 import { parse } from "../src/parser/index.js";
 import { parseStrictExpression } from "../src/parser/twinescript.js";
 
@@ -142,13 +142,13 @@ describe("lower / conditions", () => {
       left: { kind: "undefined", var: { name: "$x" } },
       right: { kind: "defined", var: { name: "$y" } },
     });
-    expect(cond("$x == null || $y == null")).toEqual({ kind: "unknown" });
+    expect(cond("$x == null || $y == null")).toEqual({ kind: "unknown", uses: [] });
   });
 
   it("negates definedness facts", () => {
     expect(cond("!($x == null)")).toMatchObject({ kind: "defined", var: { name: "$x" } });
     expect(cond("!($x != null)")).toMatchObject({ kind: "undefined", var: { name: "$x" } });
-    expect(cond("!($x && $y)")).toEqual({ kind: "unknown" });
+    expect(cond("!($x && $y)")).toEqual({ kind: "unknown", uses: [] });
   });
 
   it("lowers bare tracked variables to truthiness", () => {
@@ -159,12 +159,81 @@ describe("lower / conditions", () => {
     expect(cond("!_x")).toMatchObject({ kind: "falsy", var: { name: "_x" } });
   });
 
-  it("treats unsupported patterns as unknown", () => {
-    expect(cond("$x === null")).toEqual({ kind: "unknown" });
-    expect(cond("$x.foo == null")).toEqual({ kind: "unknown" });
-    expect(cond("$x == 0")).toEqual({ kind: "unknown" });
-    expect(cond("$x.foo")).toEqual({ kind: "unknown" });
-    expect(cond("foo")).toEqual({ kind: "unknown" });
+  it("treats unsupported patterns as unknown and keeps their variable uses", () => {
+    expect(cond("$x === null")).toMatchObject({
+      kind: "unknown",
+      uses: [{ name: "$x", mode: "read" }],
+    });
+    expect(cond("$x.foo == null")).toMatchObject({
+      kind: "unknown",
+      uses: [{ name: "$x", mode: "read" }],
+    });
+    expect(cond("$x == 0")).toMatchObject({
+      kind: "unknown",
+      uses: [{ name: "$x", mode: "read" }],
+    });
+    expect(cond("$x.foo")).toMatchObject({
+      kind: "unknown",
+      uses: [{ name: "$x", mode: "read" }],
+    });
+    expect(cond("foo")).toEqual({ kind: "unknown", uses: [] });
+  });
+
+  it("keeps reads but drops probes when collapsing ||", () => {
+    expect(cond("$x != null || $x.foo")).toMatchObject({
+      kind: "unknown",
+      uses: [{ name: "$x", mode: "read" }],
+    });
+
+    expect(cond("$x != null || $y != null")).toEqual({ kind: "unknown", uses: [] });
+
+    expect(cond("$x != null && $x.foo")).toMatchObject({
+      kind: "and",
+      left: { kind: "defined", var: { name: "$x" } },
+      right: {
+        kind: "unknown",
+        uses: [{ name: "$x", mode: "read" }],
+      },
+    });
+  });
+
+  it("collects every tracked variable inside unknown expressions", () => {
+    expect(cond("foo($a, $b + _c)")).toMatchObject({
+      kind: "unknown",
+      uses: [
+        { name: "$a", mode: "read" },
+        { name: "$b", mode: "read" },
+        { name: "_c", mode: "read" },
+      ],
+    });
+
+    expect(cond("$obj[$key]")).toMatchObject({
+      kind: "unknown",
+      uses: [
+        { name: "$obj", mode: "read" },
+        { name: "$key", mode: "read" },
+      ],
+    });
+
+    expect(cond("typeof $x === 'string'")).toMatchObject({
+      kind: "unknown",
+      uses: [{ name: "$x", mode: "probe" }],
+    });
+  });
+
+  it("distinguishes reads from plain assignment targets", () => {
+    const usesOf = (expression: string): string[] => {
+      const parsed = parseStrictExpression(expression, 0, expression.length);
+      expect(parsed.error).toBeUndefined();
+      return collectVarUses(parsed.expr!).map((use) => `${use.name}:${use.mode}`);
+    };
+
+    expect(usesOf("$x = $y + 1")).toEqual(["$y:read"]);
+    expect(usesOf("$x += $y")).toEqual(["$x:read", "$y:read"]);
+    expect(usesOf("$x.foo = $y")).toEqual(["$x:read", "$y:read"]);
+    expect(usesOf("$x[$key] = $y")).toEqual(["$x:read", "$key:read", "$y:read"]);
+    expect(usesOf("$x++")).toEqual(["$x:read"]);
+    expect(usesOf("typeof $x")).toEqual(["$x:probe"]);
   });
 });
 
@@ -351,6 +420,84 @@ describe("lower / data-flow nodes", () => {
         ":: A\n<<script>><<set $x = 1>><</script>><<run $y = 1>><<for $i = 0; $i < 1; $i++>><<set $z = 1>><</for>>",
       ),
     ).toEqual([]);
+  });
+});
+
+describe("lower / variable uses", () => {
+  it("records reads on set assignments", () => {
+    const def = asDef(bodyOf(":: A\n<<set $bar = $foo + 1>>")[0]);
+    expect(def.uses).toMatchObject([{ name: "$foo", mode: "read" }]);
+
+    const compound = asDef(bodyOf(":: A\n<<set $x += $y>>")[0]);
+    expect(compound.uses).toMatchObject([
+      { name: "$x", mode: "read" },
+      { name: "$y", mode: "read" },
+    ]);
+
+    const member = asDef(bodyOf(":: A\n<<set $obj.foo = $value>>")[0]);
+    expect(member.uses).toMatchObject([
+      { name: "$obj", mode: "read" },
+      { name: "$value", mode: "read" },
+    ]);
+  });
+
+  it("records reads on kill targets but not on bare identifiers", () => {
+    const plain = asKill(bodyOf(":: A\n<<set $x = null>>")[0]);
+    expect(plain.uses).toEqual([]);
+
+    const member = asKill(bodyOf(":: A\n<<unset $obj.foo>>")[0]);
+    expect(member.uses).toMatchObject([{ name: "$obj", mode: "read" }]);
+
+    const computed = asKill(bodyOf(":: A\n<<unset $obj[$key]>>")[0]);
+    expect(computed.uses).toMatchObject([
+      { name: "$obj", mode: "read" },
+      { name: "$key", mode: "read" },
+    ]);
+  });
+
+  it("keeps reads from assignments to untracked targets", () => {
+    const [node] = bodyOf(":: A\n<<set setup.foo = $x + 1>>");
+    expect(node).toMatchObject({
+      kind: "use",
+      uses: [{ name: "$x", mode: "read" }],
+    });
+
+    expect(bodyOf(":: A\n<<set setup.foo = 1>>")).toEqual([]);
+  });
+
+  it("records reads from include and link expressions", () => {
+    const include = asInclude(bodyOf(":: A\n<<include $target>>")[0]);
+    expect(include.uses).toMatchObject([{ name: "$target", mode: "read" }]);
+
+    const markup = asLink(bodyOf(":: A\n[[$text|$target][$x = $y]]")[0]);
+    expect(markup.uses).toMatchObject([
+      { name: "$text", mode: "read" },
+      { name: "$target", mode: "read" },
+    ]);
+    expect(asDef(markup.setter?.[0]).uses).toMatchObject([{ name: "$y", mode: "read" }]);
+
+    const macro = asLink(bodyOf(':: A\n<<link $text $target>><</link>>')[0]);
+    expect(macro.uses).toMatchObject([
+      { name: "$text", mode: "read" },
+      { name: "$target", mode: "read" },
+    ]);
+
+    const button = asLink(bodyOf(":: A\n<<button $text $target>><</button>>")[0]);
+    expect(button.uses).toMatchObject([
+      { name: "$text", mode: "read" },
+      { name: "$target", mode: "read" },
+    ]);
+  });
+
+  it("records reads from unknown widget arguments", () => {
+    const [node] = bodyOf(':: A\n<<myWidget $x "foo" _tmp>>');
+    expect(node).toMatchObject({
+      kind: "macro",
+      uses: [
+        { name: "$x", mode: "read" },
+        { name: "_tmp", mode: "read" },
+      ],
+    });
   });
 });
 

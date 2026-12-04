@@ -1,5 +1,5 @@
 import { negateCond, type Cond, type CoreNode, type LinkUsageNode, type LoweredPassage, type Span, type UsageNode, type VarRef } from "../index.js";
-import type { MacroCallNode, PassageConfig, TwineVar, WidgetConfig } from "../lower/ir.js";
+import type { MacroCallNode, PassageConfig, TwineVar, VarUse, WidgetConfig } from "../lower/ir.js";
 import type { DataflowError } from "./error.js";
 
 // I WROTE THIS
@@ -170,9 +170,11 @@ export function analyzeBody(
     for (const node of body) {
         switch (node.kind) {
             case "def":
+                checkVariableUse(pps.main, node.uses, errorCallback);
                 pps.define(node.vars);
                 break;
             case "kill":
+                checkVariableUse(pps.main, node.uses, errorCallback);
                 pps.kill(node.vars);
                 break;
             case "branch":
@@ -183,6 +185,7 @@ export function analyzeBody(
                     let cond = arm[0];
                     let body = arm[1];
 
+                    // TODO: 检查 arm 中的变量使用
                     let ppsInBranch = assertion(pps, cond);
                     let ppsAfterBranch = analyzeBody(ppsInBranch, body, global, keyGen, errorCallback);
                     branchPP.push(ppsAfterBranch);
@@ -218,6 +221,10 @@ export function analyzeBody(
                 break;
             case "macro":
                 applyWidgetEffect(pps, node, global);
+                // TODO: 检查宏参数内的变量
+                break;
+            case "use":
+                checkVariableUse(pps.main, node.uses, errorCallback);
                 break;
         }
     }
@@ -275,6 +282,24 @@ function checkVariableAvalibility(
                 span: usage,
                 variable: r,
             });
+        }
+    }
+}
+
+function checkVariableUse(
+    pp: ProgramPoint,
+    uses: VarUse[],
+    errorCallback: (s: DataflowError) => void,
+) {
+    for (const use of uses) {
+        if (use.mode == "read") {
+            if (! pp.has(use.name)) {
+                errorCallback({
+                    kind: "VariableNotAvailable",
+                    span: use,
+                    variable: use.name,
+                })
+            }
         }
     }
 }

@@ -32,4 +32,5 @@ export function lower(ast: TweeFile): LowerResult {
 export * from "./ir.js";
 export { parsePassageConfig, collectLeadingComments } from "./config.js";
 export { lowerCond, negateCond, isTrackedVariable } from "./cond.js";
+export { collectTargetUses, collectVarUses } from "./uses.js";
 export { lowerNodes } from "./nodes.js";

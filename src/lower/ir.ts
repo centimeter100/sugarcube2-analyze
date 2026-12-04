@@ -19,8 +19,6 @@ export interface VarRef extends Span {
  * `read` dereferences the value (a missing variable is an error), while
  * `probe` only tests whether the variable is defined (`$x == null`,
  * `typeof $x`, `def $x`, ...).
- *
- * Not produced by the current lowering pass yet; see plan.md §6.
  */
 export interface VarUse extends Span {
   name: TwineVar;
@@ -34,19 +32,18 @@ export interface VarUse extends Span {
  * - `truthy` / `falsy`: truthiness tests; true implies `defined` for
  *   `truthy`, false implies `defined` for `falsy`, but not the converse.
  * - `and`: both operands must hold.
- * - `unknown`: atomically unknown; the analysis applies no facts.
+ * - `unknown`: atomically unknown; the analysis applies no facts, but `uses`
+ *   carries every `$` / `_` reference inside the expression so reads can still
+ *   be checked.
  *
  * `a || b` lowers to `unknown` because either operand may make the whole
  * expression true. Negation is eliminated during lowering, so there is no
  * `not` node.
  */
 export type Cond =
-  | { kind: "defined"; var: VarRef }
-  | { kind: "undefined"; var: VarRef }
-  | { kind: "truthy"; var: VarRef }
-  | { kind: "falsy"; var: VarRef }
-  | { kind: "and"; left: Cond; right: Cond }
-  | { kind: "unknown" };
+  | { kind: "defined" | "undefined" | "truthy" | "falsy"; var: VarRef }
+  | { kind: "and" | "or"; left: Cond; right: Cond }
+  | { kind: "unknown"; uses: VarUse[] };
 
 // ---------------------------------------------------------------------------
 // Core data-flow nodes
@@ -59,22 +56,38 @@ export type Cond =
  * definitely assigned: text, comments, `script`, `run`, `for`, `switch`, etc.
  * Unknown widget calls are preserved as black-box `macro` nodes.
  */
-export type CoreNode = DefNode | KillNode | BranchNode | UsageNode | MacroCallNode;
+export type CoreNode = DefNode | KillNode | UseNode | BranchNode | UsageNode | MacroCallNode;
+
+/**
+ * A standalone expression that only reads variables.
+ *
+ * Produced when an assignment has no tracked target (e.g. `setup.foo = $x`)
+ * but its right-hand side still reads `$` / `_` variables, so those reads are
+ * not lost.
+ */
+export interface UseNode extends Span {
+  kind: "use";
+  uses: VarUse[];
+}
 
 /** Variables that become definitely assigned, e.g. from `<<set>>`. */
 export interface DefNode extends Span {
   kind: "def";
   vars: VarRef[];
+  /** Variables read while evaluating the assignment. */
+  uses: VarUse[];
 }
 
 /** Variables that become undefined, e.g. from `<<unset>>`. */
 export interface KillNode extends Span {
   kind: "kill";
   vars: VarRef[];
+  /** Variables read while evaluating the target (e.g. `$obj` in `$obj.x`). */
+  uses: VarUse[];
 }
 
 /** A lowered markup-link setter statement: assignment / update / null assignment. */
-export type SetterNode = DefNode | KillNode;
+export type SetterNode = DefNode | KillNode | UseNode;
 
 /** One `if` / `elseif` arm: its condition and body. */
 export type BranchArm = [cond: Cond, body: CoreNode[]];
@@ -102,6 +115,8 @@ export interface IncludeNode extends Span {
   kind: "include";
   /** Static internal passage name; `null` for dynamic, external or missing targets. */
   target: string | null;
+  /** Variables read while evaluating the target expression. */
+  uses: VarUse[];
 }
 
 /** A deferred click handler, e.g. `<<link>>...<</link>>` or a markup link. */
@@ -109,6 +124,8 @@ export interface LinkNode extends Span {
   kind: "link";
   /** Static internal passage name; `null` for dynamic, external or missing targets. */
   target: string | null;
+  /** Variables read while evaluating the link text / target expression. */
+  uses: VarUse[];
   /**
    * Present for container links such as `<<link>>...<</link>>`, even when the
    * body is empty (`[]`). Absent for standalone markup links.
@@ -135,6 +152,8 @@ export interface MacroCallNode extends Span {
   name: string;
   /** Raw argument text, kept for future widget argument analysis. */
   rawArgs: string;
+  /** Variables read by the parsed arguments. */
+  uses: VarUse[];
 }
 
 // ---------------------------------------------------------------------------

@@ -295,6 +295,50 @@ export function parseStrictExpression(source: string, start: number, end: number
   return { expr: ast };
 }
 
+/**
+ * Returns the span of the first `${` when `source[start, end)` is a complete
+ * JavaScript template literal with substitutions.
+ *
+ * SugarCube's macro argument syntax reuses backticks for its own expression
+ * quoting, so a template literal used as a macro argument is not a template
+ * literal to SugarCube. This helper lets the caller report that case clearly.
+ */
+export function templateLiteralSubstitutionSpan(
+  source: string,
+  start: number,
+  end: number,
+): Span | null {
+  const raw = source.slice(start, end);
+
+  let ast: Expr;
+  try {
+    ast = parseExpressionAt(raw, 0, {
+      ecmaVersion: "latest",
+      sourceType: "script",
+      allowAwaitOutsideFunction: true,
+    }) as unknown as Expr;
+  } catch {
+    return null;
+  }
+
+  if (ast.type !== "TemplateLiteral" || ast.end !== raw.length) return null;
+
+  const template = ast as Expr & { expressions: unknown[] };
+  if (template.expressions.length === 0) return null;
+
+  for (let i = 1; i < raw.length - 1; i++) {
+    if (raw[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (raw[i] === "$" && raw[i + 1] === "{") {
+      return { start: start + i, end: start + i + 2 };
+    }
+  }
+
+  return null;
+}
+
 export function isSimpleBareWord(raw: string): boolean {
   return /^[A-Za-z][A-Za-z0-9_-]*$/.test(raw) && !EXPRESSION_KEYWORDS.has(raw);
 }

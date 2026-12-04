@@ -1,13 +1,11 @@
 import type { Expression, PrivateIdentifier } from "estree";
 import type { Expr } from "../ast.js";
-import type { Cond, VarRef } from "./ir.js";
+import type { Cond, VarRef, VarUse } from "./ir.js";
+import { collectVarUses, isTrackedVariable } from "./uses.js";
+
+export { isTrackedVariable };
 
 type Operand = Expression | PrivateIdentifier;
-
-/** True for identifiers the analysis tracks (`$foo` and `_foo`). */
-export function isTrackedVariable(name: string): boolean {
-  return name.startsWith("$") || name.startsWith("_");
-}
 
 function varRef(expr: Operand): VarRef | null {
   if (expr.type !== "Identifier" || !isTrackedVariable(expr.name)) return null;
@@ -20,7 +18,8 @@ function varRef(expr: Operand): VarRef | null {
  * Explicit definedness comparisons (`$x == null`, `def $x`, ...) become
  * `defined` / `undefined`. Bare tracked variables become `truthy`, which only
  * implies definedness when the condition is true. Everything else becomes
- * `unknown`.
+ * `unknown` and carries every `$` / `_` variable it references, so the analysis
+ * can check those reads without losing the facts of surrounding expressions.
  */
 export function lowerCond(expr: Expr): Cond {
   switch (expr.type) {
@@ -28,19 +27,21 @@ export function lowerCond(expr: Expr): Cond {
       if (expr.operator === "&&") {
         return { kind: "and", left: lowerCond(expr.left), right: lowerCond(expr.right) };
       }
-      return { kind: "unknown" };
+      return unknownFromConds([lowerCond(expr.left), lowerCond(expr.right)]);
 
     case "UnaryExpression":
       // TODO: 考虑 ! (A || B) --> ! A && ! B, 之后再做
       if (expr.operator === "!") return negateCond(lowerCond(expr.argument));
-      return { kind: "unknown" };
+      return unknownFrom(expr);
 
-    case "BinaryExpression":
-      return lowerBinary(expr);
+    case "BinaryExpression": {
+      const fact = lowerBinary(expr);
+      return fact ?? unknownFrom(expr);
+    }
 
     default: {
       const variable = varRef(expr);
-      return variable ? { kind: "truthy", var: variable } : { kind: "unknown" };
+      return variable ? { kind: "truthy", var: variable } : unknownFrom(expr);
     }
   }
 }
@@ -56,23 +57,50 @@ export function negateCond(cond: Cond): Cond {
       return { kind: "falsy", var: cond.var };
     case "falsy":
       return { kind: "truthy", var: cond.var };
+    case "or":
+      // ! (A || B) = ! A && ! B
+      return { kind: "and", left: negateCond(cond.left), right: negateCond(cond.right) }
     case "and":
-      return { kind: "unknown" };
+      // ! (A && B) = ! A || ! B
+      return { kind: "or", left: negateCond(cond.left), right: negateCond(cond.right) }
     case "unknown":
       return cond;
   }
 }
 
-function lowerBinary(expr: Expr & { type: "BinaryExpression" }): Cond {
+function unknownFrom(expr: Expr): Cond {
+  return { kind: "unknown", uses: collectVarUses(expr) };
+}
+
+function unknownFromConds(conds: readonly Cond[]): Cond {
+  return { kind: "unknown", uses: conds.flatMap(collectCondUses) };
+}
+
+/** Uses that survive into an `unknown` condition; facts are probes. */
+function collectCondUses(cond: Cond): VarUse[] {
+  switch (cond.kind) {
+    case "defined":
+    case "undefined":
+    case "truthy":
+    case "falsy":
+      return [];
+    case "and":
+    case "or":
+      return [...collectCondUses(cond.left), ...collectCondUses(cond.right)];
+    case "unknown":
+      return cond.uses;
+  }
+}
+
+function lowerBinary(expr: Expr & { type: "BinaryExpression" }): Cond | null {
   const { left, right, operator } = expr;
 
-  const direct = compareVar(left, right, operator) ?? compareVar(right, left, operator);
-  if (direct) return direct;
-
-  const typeofFact = compareTypeof(left, right, operator) ?? compareTypeof(right, left, operator);
-  if (typeofFact) return typeofFact;
-
-  return { kind: "unknown" };
+  return (
+    compareVar(left, right, operator) ??
+    compareVar(right, left, operator) ??
+    compareTypeof(left, right, operator) ??
+    compareTypeof(right, left, operator)
+  );
 }
 
 /**

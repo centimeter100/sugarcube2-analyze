@@ -10,6 +10,7 @@ import {
   parseStrictExpression,
   reportParseError,
   splitTopLevelWhitespace,
+  templateLiteralSubstitutionSpan,
   unescapeLinkText,
 } from "./twinescript.js";
 
@@ -163,6 +164,23 @@ function parseArgSegment(source: string, segment: Span, report: Report): MacroAr
       if (parsed.expr) {
         return { kind: "expr", node: parsed.expr, raw, start: segment.start, end: segment.end };
       }
+
+      const substitution = templateLiteralSubstitutionSpan(
+        source,
+        segment.start,
+        segment.end,
+      );
+      if (substitution !== null) {
+        report({
+          severity: "error",
+          code: "template-literal-macro-argument",
+          message: "template literals cannot be used as macro arguments",
+          start: substitution.start,
+          end: substitution.end,
+        });
+        return invalidArg(raw, segment);
+      }
+
       if (parsed.error) reportParseError(report, parsed.error);
       return invalidArg(raw, segment);
     }

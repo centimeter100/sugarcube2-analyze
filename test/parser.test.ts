@@ -413,6 +413,22 @@ describe("parser / TwineScript", () => {
     expect(asExprArg(macro.args[0]).node).toMatchObject({ type: "BinaryExpression" });
   });
 
+  it("reports template literals used as macro arguments", () => {
+    const source = ':: A\n<<include `${State.local["activeRs"]} Status`>>';
+    const result = parse(source);
+    const substitution = source.indexOf("${");
+
+    expect(result.diagnostics).toEqual([
+      {
+        severity: "error",
+        code: "template-literal-macro-argument",
+        message: "template literals cannot be used as macro arguments",
+        start: substitution,
+        end: substitution + 2,
+      },
+    ]);
+  });
+
   it("parses multiple bare words as separate literal arguments", () => {
     const macro = asMacro(firstPassage(":: A\n<<include Passage Name>>").body[0]);
     expect(macro.args).toHaveLength(2);

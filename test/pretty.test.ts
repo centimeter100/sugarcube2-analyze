@@ -59,7 +59,7 @@ describe("pretty / IR", () => {
   });
 
   it("formats conditions", () => {
-    expect(formatCond({ kind: "unknown" })).toBe("unknown");
+    expect(formatCond({ kind: "unknown", uses: [] })).toBe("unknown");
     expect(formatCond({ kind: "truthy", var: { name: "$a", start: 0, end: 2 } })).toBe(
       "truthy($a)",
     );

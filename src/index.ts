@@ -19,6 +19,8 @@ export {
   lowerCond,
   negateCond,
   isTrackedVariable,
+  collectTargetUses,
+  collectVarUses,
   lowerNodes,
 } from "./lower/index.js";
 export type {
@@ -37,6 +39,7 @@ export type {
   PassageConfig,
   SetterNode,
   UsageNode,
+  UseNode,
   VarRef,
   VarUse,
 } from "./lower/ir.js";

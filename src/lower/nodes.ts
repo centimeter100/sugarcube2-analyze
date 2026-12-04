@@ -18,9 +18,12 @@ import type {
   LinkNode as LinkUsageNode,
   MacroCallNode,
   SetterNode,
+  UseNode,
   VarRef,
+  VarUse,
 } from "./ir.js";
 import { isTrackedVariable, lowerCond } from "./cond.js";
+import { collectTargetUses, collectVarUses } from "./uses.js";
 import { isContainerMacro, isSelfClosingMacro } from "../parser/macro.js";
 
 /** Containers whose body runs when the player clicks, like `<<link>>`. */
@@ -85,9 +88,44 @@ function lowerMacroCall(macro: MacroNode): MacroCallNode {
     kind: "macro",
     name: macro.name,
     rawArgs: macro.rawArgs,
+    uses: macroArgsUses(macro.args),
     start: macro.start,
     end: macro.end,
   };
+}
+
+// ---------------------------------------------------------------------------
+// variable uses
+// ---------------------------------------------------------------------------
+
+/** Reads performed by macro arguments (expressions and link markup). */
+function macroArgsUses(args: MacroArg[]): VarUse[] {
+  return args.flatMap((arg) => {
+    if (arg.kind === "expr") return collectVarUses(arg.node);
+    if (arg.kind === "link") return linkLiteralUses(arg.node, true);
+    return [];
+  });
+}
+
+/** Reads performed by a link literal's text and target expressions. */
+function linkTextTargetUses(literal: LinkLiteral): VarUse[] {
+  const uses: VarUse[] = [];
+  if (literal.text) uses.push(...collectVarUses(literal.text));
+  if (literal.target) uses.push(...collectVarUses(literal.target));
+  return uses;
+}
+
+/**
+ * Reads performed by a link literal. Setters are included only when asked:
+ * for `<<link>>` they are lowered separately as deferred nodes, but for an
+ * unknown widget their timing is not modeled.
+ */
+function linkLiteralUses(literal: LinkLiteral, includeSetter: boolean): VarUse[] {
+  const uses = linkTextTargetUses(literal);
+  if (includeSetter && literal.setter) {
+    for (const setter of literal.setter) uses.push(...collectVarUses(setter));
+  }
+  return uses;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,19 +151,23 @@ function lowerAssignment(expr: Expr): SetterNode[] {
 
     case "AssignmentExpression": {
       const variable = rootVarRef(expr.left);
-      if (!variable) return [];
+      const uses = collectVarUses(expr);
+
+      if (!variable) return uses.length > 0 ? [makeUse(uses, expr.start, expr.end)] : [];
 
       // `<<set $foo = null>>` explicitly clears the variable.
       if (expr.left.type === "Identifier" && expr.operator === "=" && isNullLiteral(expr.right)) {
-        return [makeKill([variable], expr.start, expr.end)];
+        return [makeKill([variable], expr.start, expr.end, uses)];
       }
 
-      return [makeDef([variable], expr.start, expr.end)];
+      return [makeDef([variable], expr.start, expr.end, uses)];
     }
 
     case "UpdateExpression": {
       const variable = rootVarRef(expr.argument);
-      return variable ? [makeDef([variable], expr.start, expr.end)] : [];
+      const uses = collectVarUses(expr);
+      if (!variable) return uses.length > 0 ? [makeUse(uses, expr.start, expr.end)] : [];
+      return [makeDef([variable], expr.start, expr.end, uses)];
     }
 
     default:
@@ -134,24 +176,30 @@ function lowerAssignment(expr: Expr): SetterNode[] {
 }
 
 function lowerKill(expr: Expr): CoreNode[] {
-  if (expr.type === "SequenceExpression") {
-    return expr.expressions.flatMap((item) => lowerKill(item));
-  }
+  if (expr.type !== "Identifier") return [];
 
-  const variable = rootVarRef(expr);
-  return variable ? [makeKill([variable], expr.start, expr.end)] : [];
+  if (isTrackedVariable(expr.name)) {
+    const ref = { name: expr.name, start: expr.start, end: expr.end };
+    return [makeKill([ref], expr.start, expr.end, [])];
+  } else {
+    return [makeUse(collectTargetUses(expr), expr.start, expr.end)];
+  }
 }
 
 function isNullLiteral(expr: Expr): boolean {
   return expr.type === "Literal" && expr.value === null;
 }
 
-function makeDef(vars: VarRef[], start: number, end: number): DefNode {
-  return { kind: "def", vars, start, end };
+function makeDef(vars: VarRef[], start: number, end: number, uses: VarUse[]): DefNode {
+  return { kind: "def", vars, uses, start, end };
 }
 
-function makeKill(vars: VarRef[], start: number, end: number): KillNode {
-  return { kind: "kill", vars, start, end };
+function makeKill(vars: VarRef[], start: number, end: number, uses: VarUse[]): KillNode {
+  return { kind: "kill", vars, uses, start, end };
+}
+
+function makeUse(uses: VarUse[], start: number, end: number): UseNode {
+  return { kind: "use", uses, start, end };
 }
 
 function rootVarRef(node: Expression | Pattern): VarRef | null {
@@ -222,7 +270,7 @@ function splitArm(nodes: Node[]): { body: Node[]; tag?: MacroNode } {
 
 function condFromMacro(macro: MacroNode): Cond {
   const arg = macro.args[0];
-  return arg && arg.kind === "expr" ? lowerCond(arg.node) : { kind: "unknown" };
+  return arg && arg.kind === "expr" ? lowerCond(arg.node) : { kind: "unknown", uses: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -230,17 +278,27 @@ function condFromMacro(macro: MacroNode): Cond {
 // ---------------------------------------------------------------------------
 
 function lowerInclude(macro: MacroNode): IncludeNode {
+  const arg = macro.args[0];
   return {
     kind: "include",
-    target: targetFromArg(macro.args[0]),
+    target: targetFromArg(arg),
+    uses: macroArgUses(arg),
     start: macro.start,
     end: macro.end,
   };
 }
 
+function macroArgUses(arg: MacroArg | undefined): VarUse[] {
+  if (!arg) return [];
+  if (arg.kind === "expr") return collectVarUses(arg.node);
+  if (arg.kind === "link") return linkTextTargetUses(arg.node);
+  return [];
+}
+
 function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
   let target: string | null = null;
   let setter: SetterNode[] | undefined;
+  const uses: VarUse[] = [];
 
   const first = macro.args[0];
   if (first?.kind === "link") {
@@ -248,18 +306,24 @@ function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
     // them so analyze can report the unsupported syntax.
     target = targetFromLiteral(first.node);
     setter = lowerSetter(first.node.setter);
+    uses.push(...linkTextTargetUses(first.node));
   } else if (first?.kind === "expr") {
+    uses.push(...collectVarUses(first.node));
+
     const second = macro.args[1];
     if (second?.kind === "expr") {
       target = targetFromExpr(second.node);
+      uses.push(...collectVarUses(second.node));
     } else if (second?.kind === "link") {
       target = targetFromLiteral(second.node);
+      uses.push(...linkTextTargetUses(second.node));
     }
   }
 
   return {
     kind: "link",
     target,
+    uses,
     // Container links always carry a body array, even when it is empty.
     body: lowerNodes(macro.body ?? []),
     setter,
@@ -272,6 +336,7 @@ function lowerLinkNode(node: AstLinkNode): LinkUsageNode {
   return {
     kind: "link",
     target: targetFromLiteral(node.link),
+    uses: linkTextTargetUses(node.link),
     setter: lowerSetter(node.link.setter),
     start: node.start,
     end: node.end,
@@ -282,6 +347,7 @@ function lowerDeferredContainer(macro: MacroNode): LinkUsageNode {
   return {
     kind: "link",
     target: null,
+    uses: macroArgsUses(macro.args),
     body: lowerNodes(macro.body ?? []),
     start: macro.start,
     end: macro.end,
