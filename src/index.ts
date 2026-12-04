@@ -1,0 +1,42 @@
+export * from "./ast.js";
+export * from "./diagnostics.js";
+export * from "./parser/index.js";
+export { parseAndLower } from "./pipeline.js";
+export type { ParseAndLowerResult } from "./pipeline.js";
+export {
+  formatAst,
+  formatCond,
+  formatExpr,
+  formatIr,
+  printAst,
+  printIr,
+} from "./pretty/index.js";
+export type { PrettyOptions } from "./pretty/index.js";
+export {
+  lower,
+  parsePassageConfig,
+  collectLeadingComments,
+  lowerCond,
+  negateCond,
+  isTrackedVariable,
+  lowerNodes,
+} from "./lower/index.js";
+export type {
+  BranchArm,
+  BranchNode,
+  Cond,
+  CoreNode,
+  DefNode,
+  IncludeNode,
+  KillNode,
+  LinkNode as LinkUsageNode,
+  LowerResult,
+  LoweredFile,
+  LoweredPassage,
+  MacroCallNode,
+  PassageConfig,
+  UsageNode,
+  VarRef,
+  VarUse,
+} from "./lower/ir.js";
+import "./analyze/dataflow.js";

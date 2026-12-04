@@ -1,0 +1,12 @@
+.direnv/
+plan.md
+/docs/
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+## test resource
+
+/fixture/
+/out/
