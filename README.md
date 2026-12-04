@@ -41,6 +41,7 @@ const { file, diagnostics } = lower(ast);
 - `effect` 只在使用 `<<include>>` 进入 passage 时生效，link 不生效。
 - 条件精炼为 `defined` / `undefined` / `truthy` / `falsy` / `and` / `unknown`。
 - 把 `set` / `unset` / `if` / `include` / link 映射为 `def` / `kill` / `branch` / `include` / `link` 节点。
+- `<<set $x = null>>` 视为 `kill($x)`；成员赋值 `$x.foo = null` 仍视为定义 `$x`。
 - 未知宏 / widget 调用保留为黑盒 `macro` 节点，供后续 widget 配置分析。
 
 ## Pipeline

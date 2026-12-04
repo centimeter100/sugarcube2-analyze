@@ -195,6 +195,21 @@ describe("lower / data-flow nodes", () => {
     expect(bodyOf(":: A\n<<set setup.foo = 1>>")).toEqual([]);
   });
 
+  it("treats set to null as kill", () => {
+    expect(bodyOf(":: A\n<<set $x = null>>")[0]).toMatchObject({
+      kind: "kill",
+      vars: [{ name: "$x" }],
+    });
+
+    expect(bodyOf(":: A\n<<set $x to null>>")[0]).toMatchObject({ kind: "kill" });
+
+    const mixed = bodyOf(":: A\n<<set $x = null, $y = 1>>");
+    expect(mixed.map((node) => node.kind)).toEqual(["kill", "def"]);
+
+    const member = asDef(bodyOf(":: A\n<<set $obj.foo = null>>")[0]);
+    expect(member.vars.map((v) => v.name)).toEqual(["$obj"]);
+  });
+
   it("lowers an if / elseif / else chain", () => {
     const branch = asBranch(
       bodyOf(
@@ -233,20 +248,22 @@ describe("lower / data-flow nodes", () => {
 
   it("lowers include and markup links", () => {
     const include = asInclude(bodyOf(":: A\n<<include Target>>")[0]);
-    expect(include).toMatchObject({ target: "Target", dynamic: false });
+    expect(include).toMatchObject({ target: "Target" });
+
+    const dynamicInclude = asInclude(bodyOf(":: A\n<<include $target>>")[0]);
+    expect(dynamicInclude).toMatchObject({ target: null });
 
     const link = asLink(bodyOf(":: A\n[[Text|Target][$x = 1]]")[0]);
     expect(link).toMatchObject({ target: "Target" });
     expect(asDef(link.setter?.[0]).vars.map((v) => v.name)).toEqual(["$x"]);
 
-    const dynamic = asLink(bodyOf(":: A\n[[$go]]")[0]);
-    expect(dynamic).toMatchObject({ target: null, dynamic: true });
-    expect(dynamic.targetSpan).toBeDefined();
+    const dynamicTarget = asLink(bodyOf(":: A\n[[$go]]")[0]);
+    expect(dynamicTarget).toMatchObject({ target: null });
   });
 
   it("treats external links as non-passage targets but keeps setters", () => {
     const usage = asLink(bodyOf(":: A\n[[Text|https://example.com][$x = 1]]")[0]);
-    expect(usage).toMatchObject({ target: null, dynamic: false });
+    expect(usage).toMatchObject({ target: null });
     expect(asDef(usage.setter?.[0]).vars.map((v) => v.name)).toEqual(["$x"]);
   });
 
@@ -264,9 +281,44 @@ describe("lower / data-flow nodes", () => {
       bodyOf(':: A\n<<link "返回" "FallenStar Park">><<set $x = 1>><</link>>')[0],
     );
     expect(strings).toMatchObject({ target: "FallenStar Park" });
+    expect(strings.body).toHaveLength(1);
 
     const noTarget = asLink(bodyOf(':: A\n<<link "Only text">><<set $x = 1>><</link>>')[0]);
-    expect(noTarget).toMatchObject({ target: null, dynamic: false });
+    expect(noTarget).toMatchObject({ target: null });
+  });
+
+  it("always gives container links a body array", () => {
+    const empty = asLink(bodyOf(':: A\n<<link "text" "Target">><</link>>')[0]);
+    expect(empty).toMatchObject({ target: "Target", body: [] });
+
+    const emptyMarkup = asLink(bodyOf(":: A\n<<link [[Text|Target]]>><</link>>")[0]);
+    expect(emptyMarkup).toMatchObject({ target: "Target", body: [] });
+
+    const emptyWithSetter = asLink(
+      bodyOf(":: A\n<<link [[Text|Target][$x = 1]]>><</link>>")[0],
+    );
+    expect(emptyWithSetter).toMatchObject({ target: "Target", body: [] });
+    expect(asDef(emptyWithSetter.setter?.[0]).vars.map((v) => v.name)).toEqual(["$x"]);
+
+    const markup = asLink(bodyOf(":: A\n[[Text|Target][$x = 1]]")[0]);
+    expect(markup.body).toBeUndefined();
+    expect(markup.setter).toBeDefined();
+
+    const button = asLink(bodyOf(':: A\n<<button "text">><</button>>')[0]);
+    expect(button).toMatchObject({ target: null, body: [] });
+  });
+
+  it("refines setter nodes and preserves empty setters", () => {
+    const kill = asLink(bodyOf(":: A\n[[Text|Target][$x = null]]")[0]);
+    expect(kill.setter?.[0]).toMatchObject({ kind: "kill" });
+
+    const unsupported = asLink(bodyOf(":: A\n[[Text|Target][$x]]")[0]);
+    expect(unsupported.setter).toEqual([]);
+
+    const macroUnsupported = asLink(
+      bodyOf(":: A\n<<link [[Text|Target][$x]]>><</link>>")[0],
+    );
+    expect(macroUnsupported.setter).toEqual([]);
   });
 
   it("preserves unknown macro calls as black boxes", () => {

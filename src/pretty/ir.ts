@@ -121,18 +121,25 @@ function printBranch(printer: PrettyPrinter, branch: BranchNode, depth: number):
 function printLink(printer: PrettyPrinter, link: LinkNode, depth: number): void {
   printer.line(depth, `link ${formatTarget(link)}${printer.span(link)}`);
 
-  if (link.body) {
-    printer.line(depth + 1, "body:");
-    for (const node of link.body) printNode(printer, node, depth + 2);
+  if (link.body !== undefined) {
+    if (link.body.length === 0) {
+      printer.line(depth + 1, "body: []");
+    } else {
+      printer.line(depth + 1, "body:");
+      for (const node of link.body) printNode(printer, node, depth + 2);
+    }
   }
 
-  if (link.setter) {
-    printer.line(depth + 1, "setter:");
-    for (const node of link.setter) printNode(printer, node, depth + 2);
+  if (link.setter !== undefined) {
+    if (link.setter.length === 0) {
+      printer.line(depth + 1, "setter: []");
+    } else {
+      printer.line(depth + 1, "setter:");
+      for (const node of link.setter) printNode(printer, node, depth + 2);
+    }
   }
 }
 
 function formatTarget(node: IncludeNode | LinkNode): string {
-  if (node.target !== null) return JSON.stringify(node.target);
-  return node.dynamic ? "<dynamic>" : "<none>";
+  return node.target !== null ? JSON.stringify(node.target) : "<none>";
 }

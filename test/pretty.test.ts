@@ -48,6 +48,16 @@ describe("pretty / IR", () => {
     expect(text).toContain("def $z");
   });
 
+  it("prints an empty container link body explicitly", () => {
+    const empty = lower(parse(':: A\n<<link "text" "Target">><</link>>').ast).file;
+    expect(formatIr(empty)).toContain("body: []");
+  });
+
+  it("prints an empty link setter explicitly", () => {
+    const empty = lower(parse(":: A\n[[Text|Target][$x]]").ast).file;
+    expect(formatIr(empty)).toContain("setter: []");
+  });
+
   it("formats conditions", () => {
     expect(formatCond({ kind: "unknown" })).toBe("unknown");
     expect(formatCond({ kind: "truthy", var: { name: "$a", start: 0, end: 2 } })).toBe(

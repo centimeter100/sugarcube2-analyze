@@ -35,6 +35,7 @@ export type {
   LoweredPassage,
   MacroCallNode,
   PassageConfig,
+  SetterNode,
   UsageNode,
   VarRef,
   VarUse,

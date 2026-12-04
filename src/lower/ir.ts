@@ -5,10 +5,12 @@ import type { Diagnostic } from "../diagnostics.js";
 // Variables and conditions
 // ---------------------------------------------------------------------------
 
+export type TwineVar = string;
+
 /** A variable referenced by the data-flow analysis. */
 export interface VarRef extends Span {
   /** Canonical name including its sigil, e.g. `$foo` or `_foo`. */
-  name: string;
+  name: TwineVar;
 }
 
 /**
@@ -21,7 +23,7 @@ export interface VarRef extends Span {
  * Not produced by the current lowering pass yet; see plan.md §6.
  */
 export interface VarUse extends Span {
-  name: string;
+  name: TwineVar;
   mode: "read" | "probe";
 }
 
@@ -71,6 +73,9 @@ export interface KillNode extends Span {
   vars: VarRef[];
 }
 
+/** A lowered markup-link setter statement: assignment / update / null assignment. */
+export type SetterNode = DefNode | KillNode;
+
 /** One `if` / `elseif` arm: its condition and body. */
 export type BranchArm = [cond: Cond, body: CoreNode[]];
 
@@ -95,27 +100,28 @@ export type UsageNode = IncludeNode | LinkNode;
 /** `<<include>>`: enters the target passage immediately. */
 export interface IncludeNode extends Span {
   kind: "include";
-  /** Static target passage name, or `null` when absent / dynamic. */
+  /** Static internal passage name; `null` for dynamic, external or missing targets. */
   target: string | null;
-  /** True when a target expression exists but is not a static string. */
-  dynamic: boolean;
-  /** Span of the target expression, when there is one. */
-  targetSpan?: Span;
 }
 
 /** A deferred click handler, e.g. `<<link>>...<</link>>` or a markup link. */
 export interface LinkNode extends Span {
   kind: "link";
-  /** Static target passage name, or `null` when absent / dynamic / external. */
+  /** Static internal passage name; `null` for dynamic, external or missing targets. */
   target: string | null;
-  /** True when a target expression exists but is not a static string. */
-  dynamic: boolean;
-  /** Span of the target expression, when there is one. */
-  targetSpan?: Span;
-  /** Link click handler, e.g. `<<link>>...<</link>>`. */
+  /**
+   * Present for container links such as `<<link>>...<</link>>`, even when the
+   * body is empty (`[]`). Absent for standalone markup links.
+   */
   body?: CoreNode[];
-  /** Markup link setter, e.g. `[[text][passage][setter]]`. */
-  setter?: CoreNode[];
+  /**
+   * Setter from markup link syntax, e.g. `[[text][passage][setter]]`.
+   *
+   * Present whenever the source has a setter, even when no assignment could be
+   * lowered (`[]`). For `<<link>>` link markup, SugarCube ignores the setter at
+   * runtime, but it is preserved so analyze can report it.
+   */
+  setter?: SetterNode[];
 }
 
 /**
@@ -145,8 +151,8 @@ export interface MacroCallNode extends Span {
  * Variable names are canonical, including the `$` sigil (e.g. `$foo`).
  */
 export interface PassageConfig {
-  require: string[];
-  effect: string[];
+  require: TwineVar[];
+  effect: TwineVar[];
   comment: CommentNode;
   errors: Diagnostic[];
 }

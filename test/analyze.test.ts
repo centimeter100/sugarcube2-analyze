@@ -26,18 +26,17 @@ function analyze(source: string, initial: string[] = []): AnalyzeResult {
   );
 
   const keyGen = new AssociatedKey();
-  const init = new ProgramPointSet([new ProgramPoint(keyGen.next(), new Set(initial))]);
+  const main = new ProgramPoint(keyGen.next(), new Set(initial));
+  const init = new ProgramPointSet(main, []);
   expect(keyGen.counter).toBe(1);
 
   const passage = lowered.file.passages[0]!;
-  const result = analyzeBody(init, passage.body, global, keyGen);
-
-  const main = result.pps.find((point) => point.key === 0);
-  expect(main).toBeDefined();
+  const result = analyzeBody(init, passage.body, global, keyGen, () => {});
+  expect(result.main.key).toBe(0);
 
   return {
-    defined: main!.defined,
-    keys: result.pps.map((point) => point.key),
+    defined: result.main.defined,
+    keys: [result.main.key, ...result.pps.map((point) => point.key)],
   };
 }
 
@@ -54,6 +53,11 @@ describe("analyzeBody", () => {
     const killed = analyze(":: A\n<<set $x = 1, $y = 2>><<unset $x>>");
     expect(killed.defined.has("$x")).toBe(false);
     expect(killed.defined.has("$y")).toBe(true);
+  });
+
+  it("treats set to null as kill", () => {
+    const result = analyze(":: A\n<<set $x = 1>><<set $x = null>>");
+    expect(result.defined.has("$x")).toBe(false);
   });
 
   it("treats a missing else as an implicit empty else", () => {

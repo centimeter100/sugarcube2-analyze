@@ -6,7 +6,6 @@ import type {
   MacroArg,
   MacroNode,
   Node,
-  Span,
 } from "../ast.js";
 import type {
   BranchArm,
@@ -18,18 +17,11 @@ import type {
   KillNode,
   LinkNode as LinkUsageNode,
   MacroCallNode,
+  SetterNode,
   VarRef,
 } from "./ir.js";
 import { isTrackedVariable, lowerCond } from "./cond.js";
 import { isContainerMacro, isSelfClosingMacro } from "../parser/macro.js";
-
-interface TargetInfo {
-  target: string | null;
-  dynamic: boolean;
-  targetSpan?: Span;
-}
-
-const NONE_TARGET: TargetInfo = { target: null, dynamic: false };
 
 /** Containers whose body runs when the player clicks, like `<<link>>`. */
 const DEFERRED_CONTAINERS: ReadonlySet<string> = new Set([
@@ -114,14 +106,21 @@ function lowerUnset(macro: MacroNode): CoreNode[] {
   return lowerKill(arg.node);
 }
 
-function lowerAssignment(expr: Expr): CoreNode[] {
+function lowerAssignment(expr: Expr): SetterNode[] {
   switch (expr.type) {
     case "SequenceExpression":
       return expr.expressions.flatMap((item) => lowerAssignment(item));
 
     case "AssignmentExpression": {
       const variable = rootVarRef(expr.left);
-      return variable ? [makeDef([variable], expr.start, expr.end)] : [];
+      if (!variable) return [];
+
+      // `<<set $foo = null>>` explicitly clears the variable.
+      if (expr.left.type === "Identifier" && expr.operator === "=" && isNullLiteral(expr.right)) {
+        return [makeKill([variable], expr.start, expr.end)];
+      }
+
+      return [makeDef([variable], expr.start, expr.end)];
     }
 
     case "UpdateExpression": {
@@ -141,6 +140,10 @@ function lowerKill(expr: Expr): CoreNode[] {
 
   const variable = rootVarRef(expr);
   return variable ? [makeKill([variable], expr.start, expr.end)] : [];
+}
+
+function isNullLiteral(expr: Expr): boolean {
+  return expr.type === "Literal" && expr.value === null;
 }
 
 function makeDef(vars: VarRef[], start: number, end: number): DefNode {
@@ -227,36 +230,38 @@ function condFromMacro(macro: MacroNode): Cond {
 // ---------------------------------------------------------------------------
 
 function lowerInclude(macro: MacroNode): IncludeNode {
-  const info = targetInfoFromArg(macro.args[0]);
   return {
     kind: "include",
-    ...info,
+    target: targetFromArg(macro.args[0]),
     start: macro.start,
     end: macro.end,
   };
 }
 
 function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
-  let info: TargetInfo = NONE_TARGET;
-  let setter: CoreNode[] | undefined;
+  let target: string | null = null;
+  let setter: SetterNode[] | undefined;
 
   const first = macro.args[0];
   if (first?.kind === "link") {
-    info = targetInfoFromLiteral(first.node);
-    setter = nonEmpty(lowerSetter(first.node.setter));
+    // SugarCube ignores setters in `<<link>>` link markup at runtime, but keep
+    // them so analyze can report the unsupported syntax.
+    target = targetFromLiteral(first.node);
+    setter = lowerSetter(first.node.setter);
   } else if (first?.kind === "expr") {
     const second = macro.args[1];
     if (second?.kind === "expr") {
-      info = targetInfoFromExpr(second.node);
+      target = targetFromExpr(second.node);
     } else if (second?.kind === "link") {
-      info = targetInfoFromLiteral(second.node);
+      target = targetFromLiteral(second.node);
     }
   }
 
   return {
     kind: "link",
-    ...info,
-    body: nonEmpty(lowerNodes(macro.body ?? [])),
+    target,
+    // Container links always carry a body array, even when it is empty.
+    body: lowerNodes(macro.body ?? []),
     setter,
     start: macro.start,
     end: macro.end,
@@ -266,8 +271,8 @@ function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
 function lowerLinkNode(node: AstLinkNode): LinkUsageNode {
   return {
     kind: "link",
-    ...targetInfoFromLiteral(node.link),
-    setter: nonEmpty(lowerSetter(node.link.setter)),
+    target: targetFromLiteral(node.link),
+    setter: lowerSetter(node.link.setter),
     start: node.start,
     end: node.end,
   };
@@ -277,42 +282,32 @@ function lowerDeferredContainer(macro: MacroNode): LinkUsageNode {
   return {
     kind: "link",
     target: null,
-    dynamic: false,
-    body: nonEmpty(lowerNodes(macro.body ?? [])),
+    body: lowerNodes(macro.body ?? []),
     start: macro.start,
     end: macro.end,
   };
 }
 
-function lowerSetter(exprs: Expr[] | undefined): CoreNode[] {
-  const out: CoreNode[] = [];
-  for (const expr of exprs ?? []) out.push(...lowerAssignment(expr));
+function lowerSetter(exprs: Expr[] | undefined): SetterNode[] | undefined {
+  if (exprs === undefined) return undefined;
+
+  const out: SetterNode[] = [];
+  for (const expr of exprs) out.push(...lowerAssignment(expr));
   return out;
 }
 
-function targetInfoFromArg(arg: MacroArg | undefined): TargetInfo {
-  if (!arg) return NONE_TARGET;
-  if (arg.kind === "link") return targetInfoFromLiteral(arg.node);
-  if (arg.kind === "expr") return targetInfoFromExpr(arg.node);
-  return NONE_TARGET;
+function targetFromArg(arg: MacroArg | undefined): string | null {
+  if (!arg) return null;
+  if (arg.kind === "link") return targetFromLiteral(arg.node);
+  if (arg.kind === "expr") return targetFromExpr(arg.node);
+  return null;
 }
 
-function targetInfoFromLiteral(literal: LinkLiteral): TargetInfo {
-  return literal.external ? NONE_TARGET : targetInfoFromExpr(literal.target);
+function targetFromLiteral(literal: LinkLiteral): string | null {
+  return literal.external ? null : targetFromExpr(literal.target);
 }
 
-function targetInfoFromExpr(expr: Expr | undefined): TargetInfo {
-  if (!expr) return NONE_TARGET;
-  if (expr.type === "Literal" && typeof expr.value === "string") {
-    return { target: expr.value, dynamic: false, targetSpan: spanOf(expr) };
-  }
-  return { target: null, dynamic: true, targetSpan: spanOf(expr) };
-}
-
-function spanOf(span: Span): Span {
-  return { start: span.start, end: span.end };
-}
-
-function nonEmpty<T>(items: T[]): T[] | undefined {
-  return items.length > 0 ? items : undefined;
+function targetFromExpr(expr: Expr | undefined): string | null {
+  if (!expr) return null;
+  return expr.type === "Literal" && typeof expr.value === "string" ? expr.value : null;
 }
