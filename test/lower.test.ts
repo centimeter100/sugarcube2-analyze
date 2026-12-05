@@ -148,7 +148,11 @@ describe("lower / conditions", () => {
   it("negates definedness facts", () => {
     expect(cond("!($x == null)")).toMatchObject({ kind: "defined", var: { name: "$x" } });
     expect(cond("!($x != null)")).toMatchObject({ kind: "undefined", var: { name: "$x" } });
-    expect(cond("!($x && $y)")).toEqual({ kind: "unknown", uses: [] });
+    expect(cond("!($x && $y)")).toMatchObject({
+      kind: "or",
+      left: { kind: "falsy", var: { name: "$x" } },
+      right: { kind: "falsy", var: { name: "$y" } },
+    });
   });
 
   it("lowers bare tracked variables to truthiness", () => {
@@ -423,6 +427,45 @@ describe("lower / data-flow nodes", () => {
   });
 });
 
+describe("lower / target spans", () => {
+  it("records spans for static include targets", () => {
+    const bare = ":: A\n<<include Target>>";
+    const bareInclude = asInclude(parseAndLower(bare).file.passages[0]!.body[0]);
+    expect(bare.slice(bareInclude.targetSpan!.start, bareInclude.targetSpan!.end)).toBe("Target");
+
+    const quoted = ':: A\n<<include "Target Name">>';
+    const quotedInclude = asInclude(parseAndLower(quoted).file.passages[0]!.body[0]);
+    expect(
+      quoted.slice(quotedInclude.targetSpan!.start, quotedInclude.targetSpan!.end),
+    ).toBe('"Target Name"');
+
+    const dynamic = ":: A\n<<include $target>>";
+    expect(asInclude(parseAndLower(dynamic).file.passages[0]!.body[0]).targetSpan).toBeUndefined();
+  });
+
+  it("records spans for static link targets", () => {
+    const markup = ":: A\n[[Text|Target]]";
+    const markupLink = asLink(parseAndLower(markup).file.passages[0]!.body[0]);
+    expect(markup.slice(markupLink.targetSpan!.start, markupLink.targetSpan!.end)).toBe("Target");
+
+    const self = ":: A\n[[Target]]";
+    const selfLink = asLink(parseAndLower(self).file.passages[0]!.body[0]);
+    expect(self.slice(selfLink.targetSpan!.start, selfLink.targetSpan!.end)).toBe("Target");
+
+    const macro = ':: A\n<<link "Text" "Target Name">><</link>>';
+    const macroLink = asLink(parseAndLower(macro).file.passages[0]!.body[0]);
+    expect(macro.slice(macroLink.targetSpan!.start, macroLink.targetSpan!.end)).toBe(
+      '"Target Name"',
+    );
+
+    const dynamic = ":: A\n[[$target]]";
+    expect(asLink(parseAndLower(dynamic).file.passages[0]!.body[0]).targetSpan).toBeUndefined();
+
+    const external = ":: A\n[[Text|https://example.com]]";
+    expect(asLink(parseAndLower(external).file.passages[0]!.body[0]).targetSpan).toBeUndefined();
+  });
+});
+
 describe("lower / variable uses", () => {
   it("records reads on set assignments", () => {
     const def = asDef(bodyOf(":: A\n<<set $bar = $foo + 1>>")[0]);
@@ -441,17 +484,27 @@ describe("lower / variable uses", () => {
     ]);
   });
 
-  it("records reads on kill targets but not on bare identifiers", () => {
+  it("only kills bare unset targets", () => {
     const plain = asKill(bodyOf(":: A\n<<set $x = null>>")[0]);
     expect(plain.uses).toEqual([]);
 
-    const member = asKill(bodyOf(":: A\n<<unset $obj.foo>>")[0]);
-    expect(member.uses).toMatchObject([{ name: "$obj", mode: "read" }]);
+    expect(bodyOf(":: A\n<<unset $obj.foo>>")[0]).toMatchObject({
+      kind: "use",
+      uses: [{ name: "$obj", mode: "read" }],
+    });
 
-    const computed = asKill(bodyOf(":: A\n<<unset $obj[$key]>>")[0]);
-    expect(computed.uses).toMatchObject([
-      { name: "$obj", mode: "read" },
-      { name: "$key", mode: "read" },
+    expect(bodyOf(":: A\n<<unset $obj[$key]>>")[0]).toMatchObject({
+      kind: "use",
+      uses: [
+        { name: "$obj", mode: "read" },
+        { name: "$key", mode: "read" },
+      ],
+    });
+
+    expect(bodyOf(":: A\n<<unset $x, $obj.foo, $y>>").map((node) => node.kind)).toEqual([
+      "kill",
+      "use",
+      "kill",
     ]);
   });
 

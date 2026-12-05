@@ -67,6 +67,7 @@ export function createServer(connection: Connection): void {
             changeNotifications: true,
           },
         },
+        definitionProvider: true,
       },
       serverInfo: {
         name: "sugarcube-lsp",
@@ -146,6 +147,19 @@ export function createServer(connection: Connection): void {
 
   connection.onDidChangeConfiguration(async () => {
     await publishAllDiagnostics();
+  });
+
+  connection.onDefinition((params) => {
+    const document = documents.get(params.textDocument.uri);
+    if (document === undefined) return null;
+
+    const target = index.getReferenceAt(
+      params.textDocument.uri,
+      document.offsetAt(params.position),
+    );
+    if (target === null) return null;
+
+    return index.findPassageDefinition(target);
   });
 
   documents.listen(connection);

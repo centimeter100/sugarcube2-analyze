@@ -99,6 +99,36 @@ describe("WorkspaceIndex", () => {
     expect(codes(index.getDiagnostics(main))).not.toContain("variable-not-available");
   });
 
+  it("resolves include and link references to passage definitions", async () => {
+    const mainSource = [":: Start", '<<include "Target">>', "[[Text|Other]]"].join("\n");
+    const root = await createWorkspace({
+      "main.twee": mainSource,
+      "target.twee": [":: Target", "<<set $x = 1>>"].join("\n"),
+      "other.twee": [":: Other", "<<set $y = 1>>"].join("\n"),
+    });
+
+    const index = createIndex();
+    await index.setWorkspaceFolders([root]);
+
+    const main = pathToFileURL(join(root, "main.twee")).href;
+    const target = pathToFileURL(join(root, "target.twee")).href;
+    const other = pathToFileURL(join(root, "other.twee")).href;
+
+    expect(index.getReferenceAt(main, mainSource.indexOf("Target"))).toBe("Target");
+    expect(index.getReferenceAt(main, mainSource.indexOf("Other"))).toBe("Other");
+
+    expect(index.findPassageDefinition("Target")).toEqual({
+      uri: target,
+      range: {
+        start: { line: 0, character: 3 },
+        end: { line: 0, character: 9 },
+      },
+    });
+
+    expect(index.findPassageDefinition("Other")?.uri).toBe(other);
+    expect(index.findPassageDefinition("Missing")).toBeNull();
+  });
+
   it("warns about duplicate passages with all definition locations", async () => {
     const root = await createWorkspace({
       "a.twee": [":: Same", "<<set $x = 1>>"].join("\n"),
@@ -114,6 +144,7 @@ describe("WorkspaceIndex", () => {
 
     expect(codes(index.getDiagnostics(first))).not.toContain("duplicate-passage");
     expect(codes(index.getDiagnostics(second))).toContain("duplicate-passage");
+    expect(index.findPassageDefinition("Same")?.uri).toBe(first);
 
     const duplicate = index
       .getDiagnostics(second)

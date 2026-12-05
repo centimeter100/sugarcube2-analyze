@@ -36,6 +36,8 @@ export function formatCond(cond: Cond): string {
       return `falsy(${cond.var.name})`;
     case "and":
       return `(${formatCond(cond.left)} && ${formatCond(cond.right)})`;
+    case "or":
+      return `(${formatCond(cond.left)} || ${formatCond(cond.right)})`;
     case "unknown":
       return cond.uses.length > 0
         ? `unknown(${cond.uses.map((use) => use.name).join(", ")})`

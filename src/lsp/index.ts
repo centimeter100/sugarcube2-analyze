@@ -11,6 +11,8 @@ export {
   toLspDiagnostic,
   toLspRange,
 } from "./diagnostics.js";
+export { findPassageReference } from "./references.js";
+export type { PassageReference } from "./references.js";
 export { createServer } from "./server.js";
 export { WorkspaceIndex } from "./workspace.js";
 export type { FileChange, WorkspaceIndexOptions } from "./workspace.js";

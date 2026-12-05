@@ -1,5 +1,6 @@
 .direnv/
 plan.md
+TODO.md
 /docs/
 node_modules/
 dist/

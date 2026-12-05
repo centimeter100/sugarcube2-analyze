@@ -1,11 +1,17 @@
 import { readFile as readFileFromDisk, readdir } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { DiagnosticSeverity, type Diagnostic as LspDiagnostic } from "vscode-languageserver";
+import {
+  DiagnosticSeverity,
+  type Diagnostic as LspDiagnostic,
+  type Location,
+  type Range,
+} from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { analyzePassage, type GlobalEnv } from "../analyze/dataflow.js";
 import type { LoweredPassage } from "../lower/ir.js";
 import { parseAndLower, type ParseAndLowerResult } from "../pipeline.js";
+import { findPassageReference } from "./references.js";
 import {
   isT3ltConfigFile,
   isTweeFile,
@@ -53,6 +59,8 @@ interface PassageDefinition {
   line: number;
   character: number;
   offset: number;
+  /** Range covering the passage name in the header. */
+  range: Range;
 }
 
 const ANALYSIS_MARKER_RE = /^t3lt\.twee-config\.(?:json|yaml|yml)$/;
@@ -78,6 +86,8 @@ export class WorkspaceIndex {
   private readonly configSources = new Map<string, string>();
   private readonly diagnostics = new Map<string, LspDiagnostic[]>();
   private readonly configDiagnostics = new Map<string, LspDiagnostic[]>();
+  /** First definition of each passage, used by go-to-definition. */
+  private readonly passageDefinitions = new Map<string, PassageDefinition>();
   private readonly readFile: (path: string) => Promise<string>;
   private readonly log: (message: string) => void;
   private global: GlobalEnv = { passages: {}, widgets: {} };
@@ -255,6 +265,22 @@ export class WorkspaceIndex {
     return this.configDiagnostics;
   }
 
+  /** Returns the static passage reference at `offset`, if any. */
+  getReferenceAt(uri: string, offset: number): string | null {
+    const file = this.documents.get(uri)?.result?.file;
+    if (file === undefined) return null;
+
+    return findPassageReference(file, offset)?.target ?? null;
+  }
+
+  /** Returns the first definition of `name`, matching the duplicate policy. */
+  findPassageDefinition(name: string): Location | null {
+    const definition = this.passageDefinitions.get(name);
+    if (definition === undefined) return null;
+
+    return { uri: definition.uri, range: definition.range };
+  }
+
   private isUnderAnalysisRoot(path: string): boolean {
     return this.analysisRoots.some((root) => {
       const prefix = root.endsWith(sep) ? root : `${root}${sep}`;
@@ -310,6 +336,8 @@ export class WorkspaceIndex {
     const duplicates = new Map<string, PassageDefinition[]>();
     const textDocuments = new Map<string, TextDocument>();
 
+    this.passageDefinitions.clear();
+
     for (const document of documents) {
       document.result = parseAndLower(document.text);
 
@@ -323,12 +351,17 @@ export class WorkspaceIndex {
 
       for (const passage of document.result.file.passages) {
         const position = textDocument.positionAt(passage.start);
+        const nameStart = passageNameStart(document.text, passage.start, passage.name);
         const definition: PassageDefinition = {
           uri: document.uri,
           passage,
           line: position.line,
           character: position.character,
           offset: passage.start,
+          range: {
+            start: textDocument.positionAt(nameStart),
+            end: textDocument.positionAt(nameStart + passage.name.length),
+          },
         };
 
         this.log(
@@ -338,6 +371,7 @@ export class WorkspaceIndex {
         const existing = definitions.get(passage.name);
         if (existing === undefined) {
           definitions.set(passage.name, [definition]);
+          this.passageDefinitions.set(passage.name, definition);
           passages[passage.name] = passage;
           continue;
         }
@@ -429,6 +463,16 @@ function analysisRootsFrom(files: string[], fallbackRoots: string[]): string[] {
 
 function formatDefinition(definition: PassageDefinition): string {
   return `${definition.uri}:${definition.line + 1}:${definition.character + 1} (offset ${definition.offset})`;
+}
+
+/** Locates the passage name inside its `:: Name` header line. */
+function passageNameStart(source: string, passageStart: number, name: string): number {
+  const lineEnd = source.indexOf("\n", passageStart);
+  const headerEnd = lineEnd === -1 ? source.length : lineEnd;
+  const offset = source.indexOf(name, passageStart + 2);
+
+  if (offset === -1 || offset + name.length > headerEnd) return passageStart + 2;
+  return offset;
 }
 
 async function walk(directory: string, files: string[]): Promise<void> {

@@ -1,0 +1,1 @@
+import type { CoreNode } from "../lower/ir.js";

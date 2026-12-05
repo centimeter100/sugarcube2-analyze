@@ -39,9 +39,11 @@ const { file, diagnostics } = lower(ast);
   `{ "require": ["foo"], "effect": ["bar"] }`。
 - `require` / `effect` 中的变量名不带 `$`，lower 会补全为 `$foo`。
 - `effect` 只在使用 `<<include>>` 进入 passage 时生效，link 不生效。
-- 条件精炼为 `defined` / `undefined` / `truthy` / `falsy` / `and` / `unknown`。
+- 条件精炼为 `defined` / `undefined` / `truthy` / `falsy` / `and` / `or` / `unknown`。
 - 把 `set` / `unset` / `if` / `include` / link 映射为 `def` / `kill` / `branch` / `include` / `link` 节点。
 - `<<set $x = null>>` 视为 `kill($x)`；成员赋值 `$x.foo = null` 仍视为定义 `$x`。
+- `<<unset>>` 只有裸 `$x` / `_x` 目标是 `kill`；`$obj.foo` / `$obj[$key]` 只记录对 `$obj`（和键）的读取。
+- 静态 include / link 目标在 IR 中保留 `targetSpan`，供 LSP 跳转使用。
 - 未知宏 / widget 调用保留为黑盒 `macro` 节点，供后续 widget 配置分析。
 
 ## Pipeline
@@ -87,6 +89,7 @@ npm run build:vscode   # 构建 vscode/dist/extension.js 与 vscode/dist/server.
 - 分析范围：只收集 `t3lt.twee-config.{json,yaml,yml}` 所在目录下的 `.twee`；没有该配置时回退到 workspace roots。
 - 每次重建索引都会为每个 passage 输出一行加载日志到 stderr（VSCode 中显示在 `SugarCube LSP` 输出面板），包含 URI 与 1-based 行列。
 - 重复 passage 按 URI 排序后采用第一个定义；诊断会列出其他定义位置以及最终采用的定义位置。
+- 支持 Go to Definition：`<<include Target>>`、`[[Text|Target]]`、`<<link "Text" "Target">>` 等静态 passage 目标可跳转到第一个定义；动态目标和外部链接不跳转。
 
 ## 目录
 
@@ -107,6 +110,7 @@ src/
     config.ts     # passage 配置解析
     cond.ts       # 条件精炼
     nodes.ts      # AST 数据流节点映射
+    search.ts     # 按 offset 查找最深的 CoreNode
   pretty/
     index.ts      # pretty 导出
     ast.ts        # AST 打印
@@ -119,6 +123,7 @@ src/
     workspace.ts  # workspace 索引与重新分析
     config.ts     # T3LT widget effect 配置
     diagnostics.ts # core → LSP 诊断映射
+    references.ts # include / link 静态目标查找
 test/             # vitest 测试
 vscode/           # VSCode 扩展包
   src/extension.ts

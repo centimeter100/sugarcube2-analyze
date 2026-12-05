@@ -112,6 +112,8 @@ export class ProgramPointSet {
     }
 }
 
+type ErrorCallback = (s: DataflowError) => void;
+
 function intersectSets<T>(left: Set<T>, right: Set<T>): Set<T> {
     const result = new Set<T>();
     for (const value of left) {
@@ -130,7 +132,7 @@ export interface GlobalEnv {
 export function analyzePassage(
     passage: LoweredPassage,
     global: GlobalEnv,
-    errorCallback: (s: DataflowError) => void
+    errorCallback: ErrorCallback
 ): ProgramPointSet {
     const keyGen = new AssociatedKey();
     const main = new ProgramPoint(keyGen.next(), new Set());
@@ -163,7 +165,7 @@ export function analyzeBody(
     body: CoreNode[],
     global: GlobalEnv,
     keyGen: AssociatedKey,
-    errorCallback: (s: DataflowError) => void,
+    errorCallback: ErrorCallback,
 ): ProgramPointSet {
     let pps: ProgramPointSet = new ProgramPointSet(init.main, init.pps);
 
@@ -186,13 +188,13 @@ export function analyzeBody(
                     let body = arm[1];
 
                     // TODO: 检查 arm 中的变量使用
-                    let ppsInBranch = assertion(pps, cond);
+                    let ppsInBranch = assertion(pps, cond, errorCallback);
                     let ppsAfterBranch = analyzeBody(ppsInBranch, body, global, keyGen, errorCallback);
                     branchPP.push(ppsAfterBranch);
 
                     // 更新 pps
                     let negated = negateCond(cond);
-                    pps = assertion(pps, negated);
+                    pps = assertion(pps, negated, null);
                 }
 
                 if (node.else != null) {
@@ -209,10 +211,13 @@ export function analyzeBody(
                 pps = branchPP.reduce((l, r) => l.intersection(r));
                 break;
             case "include":
+                checkVariableUse(pps.main, node.uses, errorCallback);
                 checkVariableAvalibility(pps.main, node, global, keyGen, errorCallback);
                 applyPassageEffect(pps, node, global);
                 break;
             case "link":
+                checkVariableUse(pps.main, node.uses, errorCallback);
+
                 // TODO: 记录一下数据流嵌套层级, 对于最顶层的 link 就不要生成 key 了
                 //  ^ 或者为每个数据流分支都分配一个 id, 这样同一个分支内的多个 link 可以共享同一个 ProgramPoint
                 const id = keyGen.next();
@@ -220,8 +225,8 @@ export function analyzeBody(
                 pps.fork(id, node);
                 break;
             case "macro":
+                checkVariableUse(pps.main, node.uses, errorCallback);
                 applyWidgetEffect(pps, node, global);
-                // TODO: 检查宏参数内的变量
                 break;
             case "use":
                 checkVariableUse(pps.main, node.uses, errorCallback);
@@ -242,7 +247,7 @@ export function analyzeBody(
 function checkVariableAvalibility(
     pp: ProgramPoint, usage: UsageNode,
     global: GlobalEnv, keyGen: AssociatedKey,
-    errorCallback: (s: DataflowError) => void
+    errorCallback: ErrorCallback
 ) {
     pp = pp.clone();
 
@@ -289,7 +294,7 @@ function checkVariableAvalibility(
 function checkVariableUse(
     pp: ProgramPoint,
     uses: VarUse[],
-    errorCallback: (s: DataflowError) => void,
+    errorCallback: ErrorCallback,
 ) {
     for (const use of uses) {
         if (use.mode == "read") {
@@ -334,11 +339,11 @@ function applyWidgetEffect(
 }
 
 /**
- * 根据 IR 条件表达式生成变量可用性断言
+ * 根据 IR 条件表达式生成变量可用性断言, 并检查变量使用情况
  *
  * @param cond 条件表达式
  */
-function assertion(pps: ProgramPointSet, cond: Cond): ProgramPointSet {
+function assertion(pps: ProgramPointSet, cond: Cond, errorCallback: ErrorCallback | null): ProgramPointSet {
     pps = new ProgramPointSet(pps.main, pps.pps)
 
     switch (cond.kind) {
@@ -350,13 +355,21 @@ function assertion(pps: ProgramPointSet, cond: Cond): ProgramPointSet {
             pps.define([cond.var]);
             break;
         case "and":
-            let left = assertion(pps, cond.left);
-            pps = assertion(left, cond.right);
+            let left = assertion(pps, cond.left, errorCallback);
+            pps = assertion(left, cond.right, errorCallback);
             break;
-        // 注意 falsy 不能说明任何事情, 只能说明变量是 null/undefined 或者 false
+        // or 不能说明任何事情, 但是在被 negate 后就有用
+        case "or":
+            // TODO: 尽管如此, 还是要检查两侧的变量可用性, 比如 (foo != null && foo.xxx) || bar
+            break;
+        // falsy 不能说明任何事情, 只能说明变量是 null/undefined 或者 false
         case "falsy":
+            break;
         case "unknown":
-            // do nothing
+            // 检查条件表达式中的变量可用性
+            if (errorCallback != null) {
+                checkVariableUse(pps.main, cond.uses, errorCallback);
+            }
             break;
     }
 

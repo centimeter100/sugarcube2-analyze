@@ -34,3 +34,5 @@ export { parsePassageConfig, collectLeadingComments } from "./config.js";
 export { lowerCond, negateCond, isTrackedVariable } from "./cond.js";
 export { collectTargetUses, collectVarUses } from "./uses.js";
 export { lowerNodes } from "./nodes.js";
+export { findCoreNode, spanContains } from "./search.js";
+export type { CoreNodeKind, CoreNodeOfKind } from "./search.js";

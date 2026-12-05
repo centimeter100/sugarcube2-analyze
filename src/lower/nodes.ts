@@ -6,6 +6,7 @@ import type {
   MacroArg,
   MacroNode,
   Node,
+  Span,
 } from "../ast.js";
 import type {
   BranchArm,
@@ -176,13 +177,28 @@ function lowerAssignment(expr: Expr): SetterNode[] {
 }
 
 function lowerKill(expr: Expr): CoreNode[] {
-  if (expr.type !== "Identifier") return [];
+  switch (expr.type) {
+    case "SequenceExpression":
+      return expr.expressions.flatMap((item) => lowerKill(item));
 
-  if (isTrackedVariable(expr.name)) {
-    const ref = { name: expr.name, start: expr.start, end: expr.end };
-    return [makeKill([ref], expr.start, expr.end, [])];
-  } else {
-    return [makeUse(collectTargetUses(expr), expr.start, expr.end)];
+    case "Identifier":
+      // Only a bare tracked variable is a real kill. `$obj.foo` / `$obj[$key]`
+      // delete a member (SugarCube 2.37+), so the root stays defined.
+      if (!isTrackedVariable(expr.name)) return [];
+
+      return [
+        makeKill(
+          [{ name: expr.name, start: expr.start, end: expr.end }],
+          expr.start,
+          expr.end,
+          [],
+        ),
+      ];
+
+    default: {
+      const uses = collectTargetUses(expr);
+      return uses.length > 0 ? [makeUse(uses, expr.start, expr.end)] : [];
+    }
   }
 }
 
@@ -279,9 +295,13 @@ function condFromMacro(macro: MacroNode): Cond {
 
 function lowerInclude(macro: MacroNode): IncludeNode {
   const arg = macro.args[0];
+  const target = targetFromArg(arg);
+  const targetSpan = target === null ? undefined : targetSpanFromArg(arg);
+
   return {
     kind: "include",
-    target: targetFromArg(arg),
+    target,
+    ...(targetSpan ? { targetSpan } : {}),
     uses: macroArgUses(arg),
     start: macro.start,
     end: macro.end,
@@ -297,6 +317,7 @@ function macroArgUses(arg: MacroArg | undefined): VarUse[] {
 
 function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
   let target: string | null = null;
+  let targetSpan: Span | undefined;
   let setter: SetterNode[] | undefined;
   const uses: VarUse[] = [];
 
@@ -305,6 +326,7 @@ function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
     // SugarCube ignores setters in `<<link>>` link markup at runtime, but keep
     // them so analyze can report the unsupported syntax.
     target = targetFromLiteral(first.node);
+    if (target !== null) targetSpan = targetSpanFromLiteral(first.node);
     setter = lowerSetter(first.node.setter);
     uses.push(...linkTextTargetUses(first.node));
   } else if (first?.kind === "expr") {
@@ -313,9 +335,11 @@ function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
     const second = macro.args[1];
     if (second?.kind === "expr") {
       target = targetFromExpr(second.node);
+      if (target !== null) targetSpan = targetSpanFromExpr(second.node);
       uses.push(...collectVarUses(second.node));
     } else if (second?.kind === "link") {
       target = targetFromLiteral(second.node);
+      if (target !== null) targetSpan = targetSpanFromLiteral(second.node);
       uses.push(...linkTextTargetUses(second.node));
     }
   }
@@ -323,6 +347,7 @@ function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
   return {
     kind: "link",
     target,
+    ...(targetSpan ? { targetSpan } : {}),
     uses,
     // Container links always carry a body array, even when it is empty.
     body: lowerNodes(macro.body ?? []),
@@ -333,9 +358,13 @@ function lowerLinkMacro(macro: MacroNode): LinkUsageNode {
 }
 
 function lowerLinkNode(node: AstLinkNode): LinkUsageNode {
+  const target = targetFromLiteral(node.link);
+  const targetSpan = target === null ? undefined : targetSpanFromLiteral(node.link);
+
   return {
     kind: "link",
-    target: targetFromLiteral(node.link),
+    target,
+    ...(targetSpan ? { targetSpan } : {}),
     uses: linkTextTargetUses(node.link),
     setter: lowerSetter(node.link.setter),
     start: node.start,
@@ -376,4 +405,22 @@ function targetFromLiteral(literal: LinkLiteral): string | null {
 function targetFromExpr(expr: Expr | undefined): string | null {
   if (!expr) return null;
   return expr.type === "Literal" && typeof expr.value === "string" ? expr.value : null;
+}
+
+function targetSpanFromArg(arg: MacroArg | undefined): Span | undefined {
+  if (!arg) return undefined;
+  if (arg.kind === "link") return targetSpanFromLiteral(arg.node);
+  if (arg.kind === "expr") return targetSpanFromExpr(arg.node);
+  return undefined;
+}
+
+function targetSpanFromLiteral(literal: LinkLiteral): Span | undefined {
+  return literal.external ? undefined : targetSpanFromExpr(literal.target);
+}
+
+function targetSpanFromExpr(expr: Expr | undefined): Span | undefined {
+  if (!expr) return undefined;
+  return expr.type === "Literal" && typeof expr.value === "string"
+    ? { start: expr.start, end: expr.end }
+    : undefined;
 }

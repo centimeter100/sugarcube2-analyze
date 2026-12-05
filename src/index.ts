@@ -22,6 +22,8 @@ export {
   collectTargetUses,
   collectVarUses,
   lowerNodes,
+  findCoreNode,
+  spanContains,
 } from "./lower/index.js";
 export type {
   BranchArm,
@@ -43,4 +45,5 @@ export type {
   VarRef,
   VarUse,
 } from "./lower/ir.js";
+export type { CoreNodeKind, CoreNodeOfKind } from "./lower/search.js";
 import "./analyze/dataflow.js";

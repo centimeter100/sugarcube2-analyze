@@ -115,6 +115,8 @@ export interface IncludeNode extends Span {
   kind: "include";
   /** Static internal passage name; `null` for dynamic, external or missing targets. */
   target: string | null;
+  /** Source span of a static target expression; absent for dynamic targets. */
+  targetSpan?: Span;
   /** Variables read while evaluating the target expression. */
   uses: VarUse[];
 }
@@ -124,6 +126,8 @@ export interface LinkNode extends Span {
   kind: "link";
   /** Static internal passage name; `null` for dynamic, external or missing targets. */
   target: string | null;
+  /** Source span of a static target expression; absent for dynamic / external targets. */
+  targetSpan?: Span;
   /** Variables read while evaluating the link text / target expression. */
   uses: VarUse[];
   /**
