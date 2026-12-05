@@ -2,6 +2,9 @@
   "name": "sugarcube-lsp",
   "version": "0.0.0",
   "private": true,
+  "workspaces": [
+    "vscode"
+  ],
   "type": "module",
   "description": "Data-flow analysis for SugarCube 2 Twee passages",
   "engines": {

@@ -13,3 +13,7 @@ coverage/
 
 /fixture/
 /out/
+
+## nix
+
+/result/

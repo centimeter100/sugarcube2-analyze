@@ -12,31 +12,33 @@
       system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
+        version = "0.0.1";
+        pname = "sugarcube2-lsp";
 
         vscodeSrc = pkgs.buildNpmPackage {
-          pname = "sugarcube2-lsp";
-          version = "0.0.1";
+          inherit version;
+          name = "sugarcube2-lsp-${version}.vsix";
           src = ./.;
-          npmDepsHash = "sha256-cl+eS3JCiFuNdGkNiq0UcjQR51TwrCa8kIk3Ui6K18s=";
-          npmBuildScript = "package:vsix";
+          npmDepsHash = "sha256-UfXL9rMDlbGqU0lm3GI8tFKVmJhSXEFoWviflR8sr8E=";
+          npmBuildScript = "build:vscode";
+          nativeBuildInputs = [ pkgs.vsce ];
 
           installPhase = ''
             runHook preInstall 
 
-            mkdir -p $out
-            cp ./vscode/*.vsix $out/
+            cd ./vscode/
+            vsce package --no-dependencies --out "$out"
 
             runHook postInstall
           '';
         };
 
         vscodeExt = pkgs.vscode-utils.buildVscodeExtension {
-          pname = "sugarcube2-lsp";
-          vscodeExtName = "sugarcube2-lsp";
-          version = "0.0.1";
+          inherit pname version;
+          vscodeExtName = pname;
           src = vscodeSrc;
           vscodeExtPublisher = "fallenstar";
-          vscodeExtUniqueId = "fallenstar.sugarcube2-lsp";
+          vscodeExtUniqueId = "fallenstar.${pname}";
         };
       in
       {

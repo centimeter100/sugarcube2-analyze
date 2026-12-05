@@ -1,9 +1,9 @@
 {
-  "name": "sugarcube-lsp",
+  "name": "vscode-sugarcube-lsp",
   "displayName": "SugarCube LSP",
   "description": "Definedness analysis for SugarCube 2 Twee passages",
   "version": "0.0.0",
-  "publisher": "sugarcube-lsp",
+  "publisher": "fallenstar",
   "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
