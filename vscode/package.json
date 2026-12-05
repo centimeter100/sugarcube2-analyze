@@ -4,6 +4,14 @@
   "description": "Definedness analysis for SugarCube 2 Twee passages",
   "version": "0.0.0",
   "publisher": "sugarcube-lsp",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@centi.github.com/centimeter100/sugarcube2-analyze.git"
+  },
+  "scripts": {
+    "package": "npx --yes @vscode/vsce package"
+  },
   "engines": {
     "vscode": "^1.91.0"
   },

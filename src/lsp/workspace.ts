@@ -11,7 +11,7 @@ import { TextDocument } from "vscode-languageserver-textdocument";
 import { analyzePassage, type GlobalEnv } from "../analyze/dataflow.js";
 import type { LoweredPassage } from "../lower/ir.js";
 import { parseAndLower, type ParseAndLowerResult } from "../pipeline.js";
-import { findPassageReference } from "./references.js";
+import { findPassageReference, type PassageReference } from "./references.js";
 import {
   isT3ltConfigFile,
   isTweeFile,
@@ -266,11 +266,11 @@ export class WorkspaceIndex {
   }
 
   /** Returns the static passage reference at `offset`, if any. */
-  getReferenceAt(uri: string, offset: number): string | null {
+  getReferenceAt(uri: string, offset: number): PassageReference | null {
     const file = this.documents.get(uri)?.result?.file;
     if (file === undefined) return null;
 
-    return findPassageReference(file, offset)?.target ?? null;
+    return findPassageReference(file, offset);
   }
 
   /** Returns the first definition of `name`, matching the duplicate policy. */

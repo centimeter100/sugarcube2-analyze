@@ -29,6 +29,7 @@
     "typecheck:vscode": "tsc -p vscode/tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "package:vsix": "npm run build:vscode && npm --prefix vscode run package",
     "clean": "rm -rf dist coverage vscode/dist"
   },
   "dependencies": {

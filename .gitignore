@@ -7,6 +7,7 @@ dist/
 vscode/dist/
 coverage/
 *.tsbuildinfo
+*.vsix
 
 ## test resource
 

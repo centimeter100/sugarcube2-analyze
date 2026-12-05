@@ -114,8 +114,17 @@ describe("WorkspaceIndex", () => {
     const target = pathToFileURL(join(root, "target.twee")).href;
     const other = pathToFileURL(join(root, "other.twee")).href;
 
-    expect(index.getReferenceAt(main, mainSource.indexOf("Target"))).toBe("Target");
-    expect(index.getReferenceAt(main, mainSource.indexOf("Other"))).toBe("Other");
+    const includeStart = mainSource.indexOf('"Target"');
+    expect(index.getReferenceAt(main, mainSource.indexOf("Target"))).toEqual({
+      target: "Target",
+      span: { start: includeStart, end: includeStart + '"Target"'.length },
+    });
+
+    const linkStart = mainSource.indexOf("Other");
+    expect(index.getReferenceAt(main, mainSource.indexOf("Other"))).toEqual({
+      target: "Other",
+      span: { start: linkStart, end: linkStart + "Other".length },
+    });
 
     expect(index.findPassageDefinition("Target")).toEqual({
       uri: target,

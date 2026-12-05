@@ -153,13 +153,28 @@ export function createServer(connection: Connection): void {
     const document = documents.get(params.textDocument.uri);
     if (document === undefined) return null;
 
-    const target = index.getReferenceAt(
+    const reference = index.getReferenceAt(
       params.textDocument.uri,
       document.offsetAt(params.position),
     );
-    if (target === null) return null;
+    if (reference === null) return null;
 
-    return index.findPassageDefinition(target);
+    const definition = index.findPassageDefinition(reference.target);
+    if (definition === null) return null;
+
+    return [
+      {
+        // Keep the full target expression, including quotes, so VSCode
+        // underlines the whole passage title instead of a single word.
+        originSelectionRange: {
+          start: document.positionAt(reference.span.start),
+          end: document.positionAt(reference.span.end),
+        },
+        targetUri: definition.uri,
+        targetRange: definition.range,
+        targetSelectionRange: definition.range,
+      },
+    ];
   });
 
   documents.listen(connection);
