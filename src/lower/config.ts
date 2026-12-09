@@ -144,6 +144,15 @@ function parseVars(
         ),
       );
       continue;
+    } else if (source.startsWith("_")) {
+      report(
+        warning(
+          "local-config-variable",
+          `variable name "${source}" starts with "_" which will be treat as a story variable "\$${source}"`,
+          comment.start,
+          comment.end
+        )
+      )
     }
 
     if (seen.has(name)) {
@@ -172,10 +181,12 @@ function parseVars(
  * configs and T3LT widget configs so the two never disagree on what counts as
  * a variable.
  */
-export function canonicalVariableName(source: string): string | null {
+export function canonicalVariableName(source: string, allowLocal: boolean = false): string | null {
   const trimmed = source.trim();
   if (trimmed === "") return null;
 
-  const name = trimmed.startsWith("$") ? trimmed : `$${trimmed}`;
-  return /^\$[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : null;
+  const name = (trimmed.startsWith("$") || (allowLocal && trimmed.startsWith("_"))) 
+    ? trimmed
+    : `$${trimmed}`;
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name.substring(1)) ? name : null;
 }

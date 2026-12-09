@@ -169,7 +169,7 @@ export function parseT3ltConfig(source: string, filename?: string): T3ltConfigRe
         continue;
       }
 
-      const variable = canonicalVariableName(entry);
+      const variable = canonicalVariableName(entry, true);
       if (variable === null) {
         report(
           "error",
