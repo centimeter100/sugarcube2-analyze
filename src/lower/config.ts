@@ -144,15 +144,6 @@ function parseVars(
         ),
       );
       continue;
-    } else if (source.startsWith("_")) {
-      report(
-        warning(
-          "local-config-variable",
-          `variable name "${source}" starts with "_" which will be treat as a story variable "\$${source}"`,
-          comment.start,
-          comment.end
-        )
-      )
     }
 
     if (seen.has(name)) {
