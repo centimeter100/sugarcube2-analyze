@@ -133,7 +133,7 @@ function parseVars(
       continue;
     }
 
-    const name = canonicalVariableName(source);
+    const name = canonicalVariableName(source, true);
     if (name === null) {
       report(
         error(
